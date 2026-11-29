@@ -78,19 +78,20 @@ function parseJsonBody(buffer, contentType) {
   }
 }
 
-function staticFile(adminDir, pathname) {
-  let relative = pathname.replace(/^\/admin\/?/, '');
+function staticFile(rootDir, prefix, pathname) {
+  let relative = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
+  relative = relative.replace(/^\/+/, '');
   if (!relative || relative === '/') relative = 'index.html';
-  const target = path.resolve(adminDir, relative);
-  const root = path.resolve(adminDir);
+  const root = path.resolve(rootDir);
+  const target = path.resolve(root, relative);
   if (target !== root && !target.startsWith(`${root}${path.sep}`)) return null;
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return null;
   return target;
 }
 
-function sendStatic(ctx, adminDir) {
+function sendStatic(ctx, rootDir, prefix) {
   if (ctx.method !== 'GET' && ctx.method !== 'HEAD') return false;
-  const file = staticFile(adminDir, ctx.path);
+  const file = staticFile(rootDir, prefix, ctx.path);
   if (!file) return false;
   const ext = path.extname(file).toLowerCase();
   const stat = fs.statSync(file);
@@ -149,16 +150,21 @@ function createApp({ db = getDb(), adminDir = config.adminDir } = {}) {
 
     try {
       if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
-        if (sendStatic({ req, res, method: req.method, path: url.pathname }, adminDir)) return;
+        if (sendStatic({ req, res, method: req.method, path: url.pathname }, adminDir, '/admin')) return;
         throw errors.notFound('页面不存在');
+      }
+      if (url.pathname.startsWith('/uploads/')) {
+        if (sendStatic({ req, res, method: req.method, path: url.pathname }, config.uploadsDir, '/uploads')) return;
+        throw errors.notFound('文件不存在');
       }
       if (!url.pathname.startsWith('/api/')) {
         throw errors.notFound('接口不存在');
       }
 
-      const rawBody = await readBody(req, config.limits.jsonBodyBytes);
-      const body = parseJsonBody(rawBody, req.headers['content-type']);
-      const ctx = createContext({ req, res, db, url, body, requestId });
+      const isUpload = url.pathname === '/api/upload';
+      const rawBody = await readBody(req, isUpload ? config.limits.uploadBodyBytes : config.limits.jsonBodyBytes);
+      const body = isUpload ? {} : parseJsonBody(rawBody, req.headers['content-type']);
+      const ctx = createContext({ req, res, db, url, body, requestId, rawBody });
       ctx.modules = modules;
       await router.dispatch(ctx);
 

@@ -6,6 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { config } = require('./config');
 
 const SCHEMA_PATH = path.join(__dirname, '..', 'sql', 'schema.sql');
+const TASK3_SCHEMA_PATH = path.join(__dirname, '..', 'sql', 'schema_task3.sql');
 
 let singleton = null;
 
@@ -22,7 +23,10 @@ function openDatabase(file = config.dbPath, { migrate = true } = {}) {
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA synchronous = NORMAL;');
   }
-  if (migrate) db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+  if (migrate) {
+    db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+    db.exec(fs.readFileSync(TASK3_SCHEMA_PATH, 'utf8'));
+  }
   return db;
 }
 
@@ -99,6 +103,7 @@ function setMeta(key, value, db = getDb()) {
 
 module.exports = {
   SCHEMA_PATH,
+  TASK3_SCHEMA_PATH,
   openDatabase,
   getDb,
   closeDb,
