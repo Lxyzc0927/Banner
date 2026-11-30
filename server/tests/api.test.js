@@ -1044,6 +1044,52 @@ describe('小程序与后台联调回归', () => {
     assert.ok(result.bikes.every(bike => bike.price <= 3_000_000));
   });
 
+  test('后台 AI 解读区分示例和真实请求，并检查角色权限与按钮状态', async () => {
+    const fields = {
+      '#content': {}, '#btn-ai': {}, '#ai-question': { value: '  怎么优化报名？  ' },
+      '#ai-insight-result': {},
+    };
+    let real = false;
+    let allowed = false;
+    let calls = 0;
+    let complete;
+    const context = vm.createContext({
+      DB: { analysis: { heat: [], trend: [0], funnel: [{ name: '访问', value: 0 }] } },
+      document: { querySelector: name => fields[name], querySelectorAll: () => [] },
+      Bridge: { isReal: () => real },
+      Perm: { canInterpret: () => allowed },
+      Api: { analytics: { interpret({ question }) {
+        calls++;
+        assert.equal(question, '怎么优化报名？');
+        return new Promise(resolve => { complete = resolve; });
+      } } },
+    });
+    runFrontend('admin/js/app.js', context, source => source.replace(/boot\(\);\s*$/, ''));
+    vm.runInContext('renderAnalysis()', context);
+    assert.match(fields['#content'].innerHTML, /查看示例解读/);
+    assert.doesNotMatch(fields['#content'].innerHTML, /NaN|Infinity|id="ai-question"/);
+    await vm.runInContext('doInterpret()', context);
+    assert.match(fields['#ai-insight-result'].innerHTML, /demo-sample/);
+
+    real = true;
+    vm.runInContext('renderAnalysis()', context);
+    assert.doesNotMatch(fields['#content'].innerHTML, /id="btn-ai"/);
+    await vm.runInContext('doInterpret()', context);
+    assert.equal(calls, 0);
+
+    allowed = true;
+    vm.runInContext('renderAnalysis()', context);
+    assert.match(fields['#content'].innerHTML, /id="btn-ai"/);
+    const request = vm.runInContext('doInterpret()', context);
+    assert.equal(fields['#btn-ai'].disabled, true);
+    await vm.runInContext('doInterpret()', context);
+    assert.equal(calls, 1);
+    complete({ summary: '样例 <待确认>' });
+    await request;
+    assert.equal(fields['#btn-ai'].disabled, false);
+    assert.match(fields['#ai-insight-result'].innerHTML, /样例 &lt;待确认&gt;/);
+  });
+
   test('后台 Banner 表单允许留空创建和修改 sort=0 的标题', async () => {
     const fields = {
       '#f-title': { value: '默认排序' }, '#f-sort': { value: '' }, '#f-link': { value: '' },
