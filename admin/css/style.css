@@ -56,6 +56,7 @@ body {
 }
 h1, h2, h3, p { margin: 0; }
 a { color: inherit; }
+[hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; }
 ::selection { background: var(--yellow); color: var(--ink); }
 * { scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
