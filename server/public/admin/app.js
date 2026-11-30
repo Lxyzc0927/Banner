@@ -249,8 +249,11 @@
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
     const admin = state.admin || {};
-    $('#admin-name').textContent = admin.displayName || '管理员';
-    $('#admin-role').textContent = admin.roleLabel || ROLE_LABELS[admin.role] || '—';
+    const name = admin.displayName || '管理员';
+    const role = admin.roleLabel || ROLE_LABELS[admin.role] || '';
+    $('#admin-name').textContent = name;
+    $('#admin-role').textContent = role;
+    $('#admin-role').classList.toggle('hidden', !role || role === name);
     $('#admin-avatar').textContent = (admin.displayName || '管').slice(0, 1);
     $$('.nav-item').forEach((button) => {
       button.classList.toggle('hidden', !canAccessPage(button.dataset.page));
@@ -513,7 +516,7 @@
     const bars = rows
       .map((row, index) => {
         const barHeight = Math.max(1, (row.signups / maxSignups) * innerHeight * 0.92);
-        return `<rect x="${(x(index) - barWidth / 2).toFixed(1)}" y="${(padding.top + innerHeight - barHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" rx="2" fill="#059669" opacity="0.16"><title>${row.day} 报名 ${row.signups}</title></rect>`;
+        return `<rect x="${(x(index) - barWidth / 2).toFixed(1)}" y="${(padding.top + innerHeight - barHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" rx="2" fill="#d9d9d6"><title>${row.day} 报名 ${row.signups}</title></rect>`;
       })
       .join('');
     const grid = [0, 0.25, 0.5, 0.75, 1]
@@ -534,19 +537,19 @@
     const dots = rows
       .map(
         (row, index) =>
-          `<circle class="chart-dot" cx="${x(index)}" cy="${y(row.pv)}" r="2.4" fill="#d92d20"><title>${row.day} PV ${row.pv}</title></circle>`,
+          `<circle class="chart-dot" cx="${x(index)}" cy="${y(row.pv)}" r="2.4" fill="#000000"><title>${row.day} PV ${row.pv}</title></circle>`,
       )
       .join('');
     container.innerHTML = `
       <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="访问趋势折线图">
         ${bars}
         ${grid}
-        <polygon class="chart-area" fill="#d92d20" points="${area}"></polygon>
-        <polyline class="chart-line" stroke="#d92d20" points="${line('pv')}"></polyline>
-        <polyline class="chart-line" stroke="#2563eb" points="${line('uv')}"></polyline>
+        <polygon class="chart-area" fill="#000000" points="${area}"></polygon>
+        <polyline class="chart-line" stroke="#000000" points="${line('pv')}"></polyline>
+        <polyline class="chart-line" stroke="#5a5a57" stroke-dasharray="5 4" points="${line('uv')}"></polyline>
         ${dots}
         ${labels}
-        <text class="chart-axis" x="${padding.left + innerWidth}" y="${padding.top - 6}" text-anchor="end">绿色柱：报名（峰值 ${maxSignups}）</text>
+        <text class="chart-axis" x="${padding.left + innerWidth}" y="${padding.top - 6}" text-anchor="end">灰色柱：报名（峰值 ${maxSignups}）</text>
       </svg>`;
   }
 
@@ -712,11 +715,13 @@
       .map((activity) => {
         const ratio = activity.quota ? Math.min(100, (activity.signupCount / activity.quota) * 100) : 0;
         const quotaClass = ratio >= 100 ? 'full' : ratio >= 80 ? 'warn' : '';
+        const day = formatTime(activity.startAt, false);
+        const plateDay = day === '—' ? '--' : day.slice(5).replace('-', '.');
         return `
         <tr>
           <td>
             <div class="cell-title">
-              <img class="cell-thumb" src="${escapeHtml(activity.cover || 'assets/cover-gs.svg')}" alt="" onerror="this.src='assets/cover-gs.svg'" />
+              <span class="plate plate-date">${plateDay}</span>
               <div>
                 <strong>${escapeHtml(activity.title)}</strong>
                 <small>${escapeHtml(activity.location || '未设置地点')}</small>
@@ -748,7 +753,7 @@
     $('#activity-table').innerHTML = `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>活动</th><th>时间</th><th>名额 / 报名</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>活动</th><th>时间</th><th>报名 / 名额</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;

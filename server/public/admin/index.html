@@ -4,14 +4,28 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>骑行运营台 · 活动与用户分析</title>
+  <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div id="login-view" class="login-shell">
+    <section class="login-brand">
+      <div>
+        <span class="brand-kicker">MOTORRAD OPS</span>
+        <h1>骑行运营台</h1>
+        <p class="brand-copy">活动、用户与行为分析放进同一块记分板：谁在报名、卡在哪一步、下一步该动哪里。</p>
+      </div>
+      <div class="login-facts">
+        <div><strong>活动</strong><span>发布、名额校验、名单导出</span></div>
+        <div><strong>用户</strong><span>查询、禁用与解禁</span></div>
+        <div><strong>分析</strong><span>访问趋势、转化漏斗、AI 解读</span></div>
+      </div>
+    </section>
+
     <section class="login-panel">
       <div class="login-card">
         <h2>后台登录</h2>
-        <p class="muted">使用管理员账号进入运营台</p>
+        <p>使用管理员账号进入运营台</p>
         <form id="login-form" autocomplete="on">
           <label class="field">
             <span>用户名</span>
@@ -24,6 +38,7 @@
           <p id="login-error" class="form-error hidden" role="alert"></p>
           <button id="login-submit" class="btn btn-primary btn-block" type="submit">进入运营台</button>
         </form>
+        <p class="login-legal">仅限授权管理员使用，登录行为会记录在审计日志中。</p>
       </div>
     </section>
   </div>
@@ -38,16 +53,16 @@
         </div>
       </div>
       <nav class="nav" aria-label="主导航">
-        <button class="nav-item active" data-page="dashboard"><span class="nav-icon">▤</span>数据看板</button>
-        <button class="nav-item" data-page="activities"><span class="nav-icon">◆</span>活动管理</button>
-        <button class="nav-item" data-page="users"><span class="nav-icon">●</span>用户管理</button>
-        <button class="nav-item" data-page="admins"><span class="nav-icon">◈</span>后台账号</button>
+        <button class="nav-item active" data-page="dashboard">数据看板</button>
+        <button class="nav-item" data-page="activities">活动管理</button>
+        <button class="nav-item" data-page="users">用户管理</button>
+        <button class="nav-item" data-page="admins">后台账号</button>
       </nav>
       <div class="sidebar-footer">
         <div class="env-dot"></div>
         <div>
-          <strong id="sidebar-env">本地演示环境</strong>
-          <small>SQLite · Mock WeChat</small>
+          <strong id="sidebar-env">运营控制台</strong>
+          <small>v2.0 · 内部系统</small>
         </div>
       </div>
     </aside>
@@ -63,7 +78,7 @@
             <button class="chip" data-days="7">7 天</button>
             <button class="chip active" data-days="14">14 天</button>
             <button class="chip" data-days="30">30 天</button>
-            <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">刷新</button>
+            <button id="refresh-btn" class="btn btn-sm" type="button">刷新</button>
           </div>
           <div class="admin-chip">
             <div class="avatar" id="admin-avatar">管</div>
@@ -72,7 +87,7 @@
               <small id="admin-role">—</small>
             </div>
           </div>
-          <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">退出</button>
+          <button id="logout-btn" class="btn btn-sm" type="button">退出</button>
         </div>
       </header>
 
@@ -160,7 +175,7 @@
               <option value="published">已发布</option>
               <option value="offline">已下架</option>
             </select>
-            <button id="activity-search-btn" class="btn btn-ghost" type="button">查询</button>
+            <button id="activity-search-btn" class="btn" type="button">查询</button>
           </div>
           <button id="activity-create" class="btn btn-primary" type="button">+ 发布活动</button>
         </div>
@@ -179,7 +194,7 @@
               <option value="active">正常</option>
               <option value="disabled">已禁用</option>
             </select>
-            <button id="user-search-btn" class="btn btn-ghost" type="button">查询</button>
+            <button id="user-search-btn" class="btn" type="button">查询</button>
           </div>
           <div id="user-summary" class="toolbar-note"></div>
         </div>
@@ -193,7 +208,7 @@
         <div class="toolbar">
           <div class="toolbar-left">
             <input id="admin-search" class="input" type="search" placeholder="搜索用户名 / 显示名称" />
-            <button id="admin-search-btn" class="btn btn-ghost" type="button">查询</button>
+            <button id="admin-search-btn" class="btn" type="button">查询</button>
           </div>
           <button id="admin-create" class="btn btn-primary" type="button">+ 新建后台账号</button>
         </div>
