@@ -213,7 +213,7 @@ const Token = {
  */
 async function request(path, opts = {}) {
   if (API_CONFIG.USE_MOCK) {
-    if (!opts.silent) toast('当前为演示模式（USE_MOCK=true），未发起真实请求');
+    if (!opts.silent) toast('当前为本地数据模式，未发起真实请求');
     throw new Error('MOCK_MODE');
   }
   const { method = 'GET', body, query, silent = false, responseType = 'json' } = opts;

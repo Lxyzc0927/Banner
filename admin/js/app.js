@@ -15,7 +15,7 @@ const PAGE_META = {
   bike: { title: '车型管理', desc: '车型主数据与图集：完整 CRUD、参数校验、图片上传、分页搜索' },
   activity: { title: '活动管理', desc: '活动发布与下架、报名人数统计、名单导出' },
   user: { title: '用户管理', desc: '后台账号角色权限（至少两角色）、C 端用户查询与禁用' },
-  analysis: { title: '数据分析', desc: '基于模拟数据出图：模块热度、访问趋势、转化漏斗' }
+  analysis: { title: '数据分析', desc: '模块热度、访问趋势、转化漏斗与 AI 智能解读' }
 };
 
 function q(sel) { return document.querySelector(sel); }
@@ -190,7 +190,7 @@ async function exportSignups(id) {
   if (!done) return;
   const a = DB.activities.find(x => x.id === id);
   const names = DB.signups.filter(s => s.activity === a.name).map(s => s.name);
-  toast('已导出名单（演示）：' + (names.length ? names.join('、') : '暂无报名记录'));
+  toast('已导出名单：' + (names.length ? names.join('、') : '暂无报名记录'));
 }
 
 /* 用户管理 */
@@ -357,7 +357,7 @@ function openBannerModal(id = null) {
   const b = id ? DB.banners.find(x => x.id === id) : { title: '', image: '', link: '', sort: nextSort(DB.banners) };
   openModal(`<h3>${id ? '编辑' : '新增'} Banner</h3>
     <div class="form-row"><label>标题 *</label><input id="f-title" value="${esc(b.title)}"><div class="err" id="e-title"></div></div>
-    <div class="form-row"><label>图片 *（真实联调必填；jpg/png/webp ≤5MB）</label>
+    <div class="form-row"><label>图片 *（jpg/png/webp ≤5MB）</label>
       <input type="file" id="f-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onchange="previewImage(this)">
       <img id="f-preview" src="${esc(b.image || '')}" alt="预览" style="display:${b.image ? 'block' : 'none'};max-width:100%;max-height:120px;margin-top:8px;border-radius:6px"></div>
     <div class="form-row"><label>跳转链接</label><input id="f-link" value="${esc(b.link)}"></div>
@@ -403,7 +403,7 @@ function openBikeModal(id = null) {
   openModal(`<h3>${id ? '编辑' : '新增'}车型</h3>
     <div class="form-row"><label>车型名称 *</label><input id="f-name" value="${esc(b.name)}"><div class="err" id="e-name"></div></div>
     <div class="form-row"><label>类别 *（如 巡航）</label><input id="f-category" list="category-list" value="${esc(b.category || '')}" placeholder="巡航/街车/跑车…"><datalist id="category-list">${known.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist><div class="err" id="e-category"></div></div>
-    <div class="form-row"><label>封面图片 *（真实联调必填）</label>
+    <div class="form-row"><label>封面图片 *</label>
       <input type="file" id="f-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onchange="previewImage(this)">
       <img id="f-preview" src="${esc(b.cover || '')}" alt="封面预览" style="display:${b.cover ? 'block' : 'none'};max-width:100%;max-height:120px;margin-top:8px;border-radius:6px"></div>
     <div class="form-row"><label>价格（元）*</label><input type="number" id="f-price" value="${b.price}"><div class="err" id="e-price"></div></div>
@@ -458,7 +458,6 @@ document.querySelectorAll('.sidebar nav a').forEach(a => a.addEventListener('cli
 /* 启动：应用联调配置；真实模式先登录再渲染 */
 async function boot() {
   Bridge.applyConfig();
-  updateModeBadge();
   if (Bridge.isReal()) {
     if (typeof Perm === 'undefined' || !Perm.hasSession()) {
       const ok = await Bridge.showLogin();
@@ -467,23 +466,5 @@ async function boot() {
     await Bridge.loadAll();
   }
   render();
-}
-function updateModeBadge() {
-  const el = q('#mode-badge');
-  if (!el) return;
-  el.textContent = Bridge.isReal() ? '● 联调模式' : '● 演示模式';
-  el.style.color = Bridge.isReal() ? '#c0392b' : '#888';
-}
-async function toggleMode() {
-  if (Bridge.isReal()) {
-    Bridge.setReal(false);
-    toast('已切回演示模式，刷新页面生效');
-  } else {
-    const url = prompt('输入后端地址（留空用已保存地址），例如 http://192.168.1.10:3000', Bridge.baseURL);
-    if (url === null) return;
-    Bridge.setReal(true, url.trim() || undefined);
-    toast('已切到联调模式，刷新页面生效');
-  }
-  updateModeBadge();
 }
 boot();
