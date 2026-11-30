@@ -162,6 +162,7 @@
 | 用户列表（管理） | GET /api/admin/users | page/pageSize/keyword/status(active/disabled) | total+list:[{id, openid, nickname, avatarUrl, phone, status, disabledReason, disabledAt, lastLoginAt, createdAt, signupCount}]+summary:{active, disabled} | 403 |
 | 用户详情（管理） | GET /api/admin/users/:id | — | {user:{...}, signups:[最近10条]} | 403/404 |
 | 用户报名记录（管理） | GET /api/admin/users/:id/signups | page/pageSize | total+list（报名字段相同，嵌套 activity 含 id、title、startAt、endAt） | 403/404 |
+| 用户收藏车型（管理） | GET /api/admin/users/:id/favorites | page/pageSize | total+list:[{id, name, category, cc, price, cover, tags}] | 403/404 |
 | 修改用户状态（管理） | PATCH /api/admin/users/:id/status | {status:"active"/"disabled", reason}（禁用时必填 reason，否则 400） | {user:{...}, changed:true/false} | 403/404/400 |
 | 管理员列表（管理） | GET /api/admin/admins | page/pageSize | total+list:[{id, username, displayName, role, roleLabel, status, lastLoginAt, createdAt}] | 403（admin:read） |
 | 新增管理员（管理） | POST /api/admin/admins | {username, password, displayName, role} | {admin:{...}} | 403/400/1006 |

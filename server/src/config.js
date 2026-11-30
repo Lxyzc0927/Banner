@@ -49,7 +49,7 @@ const jwtSecret = process.env.JWT_SECRET || defaultJwtSecret;
 const config = {
   rootDir: ROOT_DIR,
   serverDir,
-  adminDir: path.join(serverDir, 'public', 'admin'),
+  adminDir: path.join(ROOT_DIR, 'admin'),
   uploadDir: path.join(path.dirname(dbPath), 'uploads'),
   reportsDir: path.join(ROOT_DIR, 'reports'),
   port: int('PORT', 3000),

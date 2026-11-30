@@ -2,7 +2,7 @@
 
 > 这是 @LumenH26 在第十组项目中的模块说明。团队总 README 仍以仓库根目录的 `README.md` 为准，本文件不覆盖它。
 
-本模块对应课程分工 D：
+本模块对应课程分工 D。后台网页共用根目录 `admin/`。D 维护登录、用户与管理员账户页面，B 维护首页内容、车型与活动页面。
 
 - 登录与手机号授权
 - 后台账号与至少两种角色
@@ -22,21 +22,21 @@ npm run report
 npm start
 ```
 
-- 后台演示：<http://127.0.0.1:3000/admin/>
+- 统一管理后台：<http://127.0.0.1:3000/admin/>
 - 健康检查：<http://127.0.0.1:3000/api/health>
 - 演示账号：`superadmin / Admin@123456`、`operator / Operator@123`
 
 ## 目录
 
 ```text
-server/
-│   ├── src/modules/auth|users|admins|activities|analytics/
-│   ├── sql/schema.sql
-│   ├── src/scripts/{seed,generate-mock,report}.js
-│   ├── tests/api.test.js
-│   └── public/admin/          # D 的演示控制台，不占用 B 的顶层 admin/
-docs/                          # 需求、架构、数据模型、API、分析口径、测试、演示
-reports/                       # 统计报告、AI 解读、截图、答辩 PPT 草稿
+server/src/modules/            # auth、users、admins、activities、analytics 等接口
+server/sql/schema.sql          # 数据库结构
+server/src/scripts/            # seed、mock 与报告脚本
+server/tests/api.test.js        # API 回归测试
+admin/                          # 唯一管理后台源码与静态资源
+admin/js/modules/               # products.js (B)，users.js / admins.js / activities.js / auth.js (D)
+docs/                           # 需求、架构、数据模型、API、分析口径、测试、演示
+reports/                        # 统计报告、AI 解读、截图、答辩 PPT 草稿
 ```
 
 详细文档见：
@@ -49,6 +49,10 @@ reports/                       # 统计报告、AI 解读、截图、答辩 PPT 
 - [`docs/12-前后端数据对接.md`](docs/12-前后端数据对接.md)
 - [`docs/13-接口文档修正清单.md`](docs/13-接口文档修正清单.md)
 - [`docs/11-交付物清单.md`](docs/11-交付物清单.md)
+
+## 统一管理后台与模块分工
+
+浏览器只使用仓库根目录的 `admin/`，后端也直接托管该目录到 `/admin/`。B 维护 `admin/js/modules/products.js` 中的首页内容/Banner 和车型页面，D 维护 `admin/js/modules/activities.js`、`users.js`、`admins.js`、`auth.js` 及对应接口。`api.js`、`bridge.js` 和壳层样式是公共边界。账户权限预设按内容、活动、用户、数据分析拆分，管理员列表与账户管理入口受 `admin:read` / `admin:write` 控制。
 
 ## 和 C 的后端骨架怎么合并
 

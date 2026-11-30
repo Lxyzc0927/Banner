@@ -225,6 +225,8 @@ Authorization: Bearer <token>
 
 权限点：
 
+后台账号角色保留 `operator` 与 `super_admin`。超级管理员可从 `/api/auth/admin/roles` 返回的权限点组合中分配内容、活动、用户或数据分析职责；前端按实际权限点显示对应页面，接口仍由服务端权限中间件校验。
+
 | 权限 | super_admin | operator |
 | --- | --- | --- |
 | `admin:read` / `admin:write` | ✓ | — |
@@ -397,6 +399,10 @@ Authorization: Bearer <token>
   "pageSize": 10
 }
 ```
+
+`GET /api/admin/users/:id/favorites?page=1&pageSize=10`（需 `user:read`）
+
+返回指定用户收藏的车型分页列表，字段包含车型 `id`、`name`、`category`、`cc`、`price`、`cover` 和 `tags`。
 
 ## 5. 活动管理（后台）
 

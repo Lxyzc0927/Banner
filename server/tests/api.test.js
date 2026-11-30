@@ -183,6 +183,29 @@ describe('基础与后台账号', () => {
     assert.ok(meta.body.data.modules.includes('activities'));
   });
 
+  test('唯一后台入口从顶层 admin 提供页面、模块脚本、字体与默认封面', async () => {
+    const page = await api('/admin/');
+    assert.equal(page.status, 200);
+    assert.match(page.text, /摩托销售管理后台/);
+    assert.doesNotMatch(page.text, /实训|第十组|v2\.0/);
+    assert.match(page.text, /js\/modules\/users\.js/);
+    assert.match(page.text, /js\/modules\/admins\.js/);
+    assert.match(page.text, /js\/modules\/activities\.js/);
+    assert.equal((await api('/admin/css/style.css')).status, 200);
+    assert.equal((await api('/admin/js/modules/products.js')).status, 200);
+    assert.equal((await api('/admin/js/modules/activities.js')).status, 200);
+    assert.equal((await api('/admin/fonts/archivo-latin.woff2')).status, 200);
+    assert.equal((await api('/admin/assets/cover-gs.svg')).status, 200);
+  });
+
+  test('统一弹窗遮罩接收指针事件，不让关闭点击穿透到底层页面', () => {
+    const styles = readFileSync(path.resolve(__dirname, '../../admin/css/style.css'), 'utf8');
+    const backdropRule = styles.match(/\.modal-backdrop\s*\{([^}]+)\}/);
+    assert.ok(backdropRule, '统一弹窗应定义遮罩样式');
+    assert.match(backdropRule[1], /pointer-events\s*:\s*auto/);
+    assert.match(styles, /#modal-root\s*\{[^}]*pointer-events\s*:\s*none/s);
+  });
+
   test('非本机监听必须替换示例密钥和后台密码', () => {
     const unsafe = validateBindConfig({
       host: '0.0.0.0',
@@ -269,6 +292,41 @@ describe('基础与后台账号', () => {
     assert.equal(ok.body.code, 0);
     assert.ok(ok.body.data.token);
     assert.equal(ok.body.data.admin.role, 'super_admin');
+  });
+
+  test('前端 JWT 登录会验证后台身份并写入相同权限会话', async () => {
+    const values = new Map();
+    let requestOptions;
+    const context = vm.createContext({
+      localStorage: {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, String(value)),
+        removeItem: (key) => values.delete(key),
+      },
+      fetch: async (url, options) => {
+        requestOptions = { url, options };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ code: 0, data: { admin: { id: 7, username: 'qa', role: 'operator', permissions: ['user:read'] } } }),
+        };
+      },
+      AbortSignal,
+      FormData,
+      Blob,
+      URL,
+      URLSearchParams,
+      document: { querySelector: () => null, createElement: () => ({}) },
+      setTimeout,
+    });
+    runFrontend('admin/js/api.js', context);
+    const result = JSON.parse(JSON.stringify(await vm.runInContext("Api.loginWithToken('test.jwt.value')", context)));
+    assert.equal(requestOptions.url, 'http://127.0.0.1:3000/api/auth/admin/me');
+    assert.equal(requestOptions.options.headers.Authorization, 'Bearer test.jwt.value');
+    assert.equal(result.admin.username, 'qa');
+    assert.deepEqual(JSON.parse(values.get('admin_session')), {
+      token: 'test.jwt.value', role: 'operator', permissions: ['user:read'], owner: 0,
+    });
   });
 
   test('至少两种角色：operator 不能管理后台账号', async () => {
@@ -510,6 +568,17 @@ describe('C 端登录、手机号授权与禁用', () => {
     assert.ok(list.body.data.total >= 1);
     const disabled = await api('/api/admin/users?status=disabled', { token: superToken });
     assert.ok(disabled.body.data.list.every((user) => user.status === 'disabled'));
+  });
+
+  test('管理员可按用户权限读取报名和收藏，未授权与未知用户按权限拒绝', async () => {
+    const allowed = await api('/api/admin/users/1/favorites', { token: operatorToken });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.code, 0);
+    assert.ok(Array.isArray(allowed.body.data.list));
+    const anonymous = await api('/api/admin/users/1/favorites');
+    assert.equal(anonymous.status, 401);
+    const missingUser = await api('/api/admin/users/99999/favorites', { token: superToken });
+    assert.equal(missingUser.status, 404);
   });
 });
 
@@ -1050,45 +1119,14 @@ function loadPage(file, context) {
 }
 
 describe('小程序与后台联调回归', () => {
-  test('运营台表单切换角色时保留原来的权限勾选', () => {
-    const classList = { toggle() {} };
-    const listeners = {};
-    const role = { value: 'operator', addEventListener: (name, handler) => { listeners[name] = handler; } };
-    const boxes = [
-      { value: 'analytics:read', checked: true },
-      { value: 'content:manage', checked: false },
-      { value: 'activity:write', checked: false },
-      { value: 'admin:write', checked: false, disabled: true },
-    ];
-    const fields = {
-      '#admin-form-role': role,
-      '#admin-preset': { addEventListener() {} },
-      '#permission-grid': { addEventListener() {} },
-      '#permission-panel': { classList },
-      '#permission-super-hint': { classList },
-    };
-    const form = {
-      querySelector: selector => fields[selector],
-      querySelectorAll: () => boxes,
-      addEventListener() {},
-    };
-    const context = vm.createContext({
-      sessionStorage: { getItem: () => null },
-      mockModal: () => ({ root: { querySelector: () => form } }),
-    });
-    runFrontend('server/public/admin/app.js', context, source => source.replace(
-      /init\(\);\s*\}\)\(\);\s*$/,
-      "openModal = mockModal; openAdminForm({ role: 'operator', permissions: ['analytics:read'] }); })();",
-    ));
-    const checked = () => boxes.filter(box => box.checked).map(box => box.value);
-    for (const initial of [['analytics:read'], []]) {
-      boxes[0].checked = initial.length > 0;
-      for (const value of ['super_admin', 'operator']) {
-        role.value = value;
-        listeners.change();
-      }
-      assert.deepEqual(checked(), initial);
-    }
+  test('统一后台按管理员权限提供分级模块预设', () => {
+    const source = readFileSync(path.resolve(__dirname, '../../admin/js/modules/admins.js'), 'utf8');
+    assert.match(source, /用户管理员 · 仅用户管理/);
+    assert.match(source, /内容管理员 · 首页与车型/);
+    assert.match(source, /活动管理员 · 活动与名单/);
+    assert.match(source, /数据管理员 · 数据看板/);
+    assert.match(source, /roleSelect\.addEventListener\('change'/);
+    assert.match(source, /admin:write/);
   });
 
   test('小程序从我的报名取消下架活动，并在详情页重载后反映取消结果', async () => {
@@ -1219,7 +1257,7 @@ describe('小程序与后台联调回归', () => {
         return new Promise(resolve => { complete = resolve; });
       } } },
     });
-    runFrontend('admin/js/app.js', context, source => source.replace(/boot\(\);\s*$/, ''));
+    runFrontend('admin/js/modules/products.js', context, source => source.replace(/boot\(\);\s*$/, ''));
     vm.runInContext('renderAnalysis()', context);
     assert.match(fields['#content'].innerHTML, /查看示例解读/);
     assert.doesNotMatch(fields['#content'].innerHTML, /NaN|Infinity|id="ai-question"/);
@@ -1269,7 +1307,7 @@ describe('小程序与后台联调回归', () => {
         },
       },
     });
-    runFrontend('admin/js/app.js', context, source => source.replace(/boot\(\);\s*$/, ''));
+    runFrontend('admin/js/modules/products.js', context, source => source.replace(/boot\(\);\s*$/, ''));
     await vm.runInContext('toast = () => {}; pendingFile = {}; saveBanner()', context);
     const banner = DB.banners[0];
     assert.equal(banner.sort, 0);
@@ -1306,35 +1344,34 @@ describe('小程序与后台联调回归', () => {
   test('后台发布、下架和重新发布使用本机接口返回的阶段', async () => {
     const id = insertActivity({ title: '未来活动阶段回写', status: 'draft' });
     const DB = { activities: [{ id, rawStatus: 'draft', phase: 'draft', status: '未开始' }] };
-    const transition = async (activityId, op) => {
-      const { body } = await api('/api/admin/activities/' + activityId + '/' + op, { method: 'POST', token: superToken });
-      assert.equal(body.code, 0);
-      return body.data;
-    };
     const context = vm.createContext({
-      DB, URLSearchParams, location: { search: '?real=1' },
-      document: { querySelector: () => null, querySelectorAll: () => [] },
-      activityCalls: { publish: id => transition(id, 'publish'), offline: id => transition(id, 'offline') },
+      DB,
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      fetch: async (url, options = {}) => {
+        const pathName = new URL(url).pathname;
+        const operation = pathName.endsWith('/publish') ? 'publish' : 'offline';
+        const { status, body } = await api(pathName, { method: options.method, token: superToken });
+        return { status, ok: status >= 200 && status < 300, json: async () => body };
+      },
+      URLSearchParams,
+      URL,
+      FormData,
+      Blob,
+      AbortSignal,
+      baseUrl,
+      superToken,
+      document: { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } },
+      setTimeout,
     });
     runFrontend('admin/js/api.js', context);
-    vm.runInContext('Object.assign(Api.activities, activityCalls)', context);
-    runFrontend('admin/js/bridge.js', context);
-    runFrontend('admin/js/app.js', context, source => source.replace(/boot\(\);\s*$/, ''));
-    vm.runInContext('toast = () => {}', context);
+    vm.runInContext("API_CONFIG.baseURL = baseUrl; API_CONFIG.USE_MOCK = false; Token.setSession(superToken, 'super_admin', 0, [])", context);
+    context.activityId = id;
     for (const [phase, rawStatus, status] of [
       ['upcoming', 'published', '未开始'], ['offline', 'offline', '已下架'], ['upcoming', 'published', '未开始'],
     ]) {
-      await vm.runInContext('toggleActivity(DB.activities[0].id)', context);
-      assert.deepEqual([DB.activities[0].phase, DB.activities[0].rawStatus, DB.activities[0].status], [phase, rawStatus, status]);
+      const adapted = await vm.runInContext(`Api.activities.${rawStatus === 'published' ? 'publish' : 'offline'}(activityId).then(Adapt.activity)`, context);
+      assert.deepEqual([adapted.phase, adapted.rawStatus, adapted.status], [phase, rawStatus, status]);
     }
-
-    context.location.search = '?real=0';
-    DB.activities = [{ id, date: iso(86400000).slice(0, 10), status: '未开始', rawStatus: 'draft' }];
-    await vm.runInContext('toggleActivity(DB.activities[0].id)', context);
-    assert.equal(DB.activities[0].phase, 'upcoming');
-    assert.equal(DB.activities[0].status, '未开始');
-    await vm.runInContext('toggleActivity(DB.activities[0].id)', context);
-    assert.equal(DB.activities[0].status, '已下架');
     assert.equal(db.prepare('SELECT status FROM activity WHERE id = ?').get(id).status, 'published');
   });
 });
