@@ -148,7 +148,7 @@ const Bridge = (function () {
     // 每页独立兜底：某个模块失败只提示一次，其他模块照常加载
     const results = await Promise.allSettled(jobs);
     if (results.some(r => r.status === 'rejected')) {
-      tip('部分数据加载失败，仍显示演示数据；请确认后端地址与登录态');
+      tip('部分数据加载失败，请确认后端地址与登录态');
     }
   }
 
@@ -244,7 +244,7 @@ const Bridge = (function () {
     return new Promise(resolve => {
       const root = document.getElementById('modal-root');
       if (!root) { resolve(false); return; }
-      root.innerHTML = '<div class="mask"><div class="modal"><h3>后台登录（联调）</h3>' +
+      root.innerHTML = '<div class="mask"><div class="modal"><h3>后台登录</h3>' +
         '<div class="form-row"><label>账号</label><input id="login-user" placeholder="superadmin"></div>' +
         '<div class="form-row"><label>密码</label><input id="login-pass" type="password" placeholder="Admin@123456"></div>' +
         '<div class="modal-actions"><button onclick="Bridge.closeLogin(false)">取消</button>' +
