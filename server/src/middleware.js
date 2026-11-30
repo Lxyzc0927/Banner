@@ -1,7 +1,13 @@
 'use strict';
 
 const { errors, CODES } = require('./errors');
-const { parseBearer, verifyToken, hasPermission, ROLE_LABELS, ROLE_PERMISSIONS } = require('./auth');
+const {
+  parseBearer,
+  verifyToken,
+  adminHasPermission,
+  permissionsForAdmin,
+  roleLabelFor,
+} = require('./auth');
 
 function publicUser(row) {
   if (!row) return null;
@@ -22,11 +28,11 @@ function publicAdmin(row) {
     username: row.username,
     displayName: row.display_name,
     role: row.role,
-    roleLabel: ROLE_LABELS[row.role] || row.role,
+    roleLabel: roleLabelFor(row),
     status: row.status,
     lastLoginAt: row.last_login_at,
     createdAt: row.created_at,
-    permissions: [...(ROLE_PERMISSIONS[row.role] || [])],
+    permissions: permissionsForAdmin(row),
   };
 }
 
@@ -74,8 +80,8 @@ function requireAdmin(permission = null) {
     const row = await ctx.db.prepare('SELECT * FROM admin_user WHERE id = ?').get(payload.sub);
     if (!row) throw errors.unauthorized('后台账号不存在');
     if (row.status !== 'active') throw errors.forbidden('后台账号已被禁用');
-    if (permission && !hasPermission(row.role, permission)) {
-      throw errors.forbidden(`当前角色（${ROLE_LABELS[row.role] || row.role}）没有该操作权限`);
+    if (permission && !adminHasPermission(row, permission)) {
+      throw errors.forbidden(`当前账号（${roleLabelFor(row)}）没有该操作权限`);
     }
     ctx.admin = row;
     return next();

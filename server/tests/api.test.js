@@ -297,6 +297,120 @@ describe('基础与后台账号', () => {
     assert.equal(duplicate.body.code, 1006);
   });
 
+  test('可以创建只看数据看板的账号，权限立即生效', async () => {
+    const created = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'dashboard_only',
+        password: 'Dashboard@123',
+        displayName: '数据看板账号',
+        role: 'operator',
+        permissions: ['analytics:read'],
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.roleLabel, '数据看板');
+    assert.deepEqual(created.body.data.permissions, ['analytics:read']);
+
+    const login = await api('/api/auth/admin/login', {
+      method: 'POST',
+      body: { username: 'dashboard_only', password: 'Dashboard@123' },
+    });
+    assert.equal(login.body.code, 0);
+    const token = login.body.data.token;
+
+    const summary = await api('/api/admin/analytics/summary', { token });
+    assert.equal(summary.status, 200);
+    const activities = await api('/api/admin/activities', { token });
+    assert.equal(activities.status, 403);
+    const users = await api('/api/admin/users', { token });
+    assert.equal(users.status, 403);
+    const interpret = await api('/api/admin/analytics/interpret', {
+      method: 'POST',
+      token,
+      body: {},
+    });
+    assert.equal(interpret.status, 403);
+
+    for (const [method, route] of [
+      ['GET', '/api/admin/news'],
+      ['GET', '/api/admin/banners'],
+      ['POST', '/api/admin/banners'],
+      ['PUT', '/api/admin/banners/1'],
+      ['DELETE', '/api/admin/banners/1'],
+      ['GET', '/api/admin/bikes'],
+      ['POST', '/api/admin/bikes'],
+      ['PUT', '/api/admin/bikes/1'],
+      ['DELETE', '/api/admin/bikes/1'],
+      ['POST', '/api/upload'],
+    ]) {
+      assert.equal((await api(route, { method, token })).status, 403, method + ' ' + route);
+    }
+
+    const updated = await api(`/api/admin/admins/${created.body.data.id}`, {
+      method: 'PUT',
+      token: superToken,
+      body: { permissions: ['analytics:read', 'activity:read', 'user:read'] },
+    });
+    assert.equal(updated.body.code, 0);
+    assert.equal(updated.body.data.roleLabel, '自定义权限');
+    assert.equal((await api('/api/admin/activities', { token })).status, 200);
+    assert.equal((await api('/api/admin/users', { token })).status, 200);
+    const revoked = await api(`/api/admin/admins/${created.body.data.id}`, {
+      method: 'PUT', token: superToken, body: { permissions: [] },
+    });
+    assert.deepEqual(revoked.body.data.permissions, []);
+    assert.equal((await api('/api/admin/analytics/summary', { token })).status, 403);
+    assert.equal((await api('/api/admin/bikes', { token })).status, 403);
+  });
+
+  test('可以创建活动/用户管理账号，并拒绝运营账号分配超管专属权限', async () => {
+    const created = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'activity_user',
+        password: 'Activity@123',
+        displayName: '活动用户账号',
+        role: 'operator',
+        permissions: [
+          'activity:read',
+          'activity:write',
+          'activity:publish',
+          'activity:export_masked',
+          'user:read',
+          'user:write',
+        ],
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.roleLabel, '活动 / 用户管理员');
+
+    const login = await api('/api/auth/admin/login', {
+      method: 'POST',
+      body: { username: 'activity_user', password: 'Activity@123' },
+    });
+    const token = login.body.data.token;
+    assert.equal((await api('/api/admin/activities', { token })).status, 200);
+    assert.equal((await api('/api/admin/users', { token })).status, 200);
+    assert.equal((await api('/api/admin/analytics/summary', { token })).status, 403);
+    assert.equal((await api('/api/admin/admins', { token })).status, 403);
+
+    const denied = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'sneaky_admin',
+        password: 'Sneaky@123',
+        displayName: '越权账号',
+        role: 'operator',
+        permissions: ['admin:write'],
+      },
+    });
+    assert.equal(denied.status, 403);
+  });
+
   test('不能禁用当前登录账号，也不能移除最后一名超级管理员', async () => {
     const self = await api('/api/admin/admins/1', {
       method: 'PUT',
@@ -936,6 +1050,47 @@ function loadPage(file, context) {
 }
 
 describe('小程序与后台联调回归', () => {
+  test('运营台表单切换角色时保留原来的权限勾选', () => {
+    const classList = { toggle() {} };
+    const listeners = {};
+    const role = { value: 'operator', addEventListener: (name, handler) => { listeners[name] = handler; } };
+    const boxes = [
+      { value: 'analytics:read', checked: true },
+      { value: 'content:manage', checked: false },
+      { value: 'activity:write', checked: false },
+      { value: 'admin:write', checked: false, disabled: true },
+    ];
+    const fields = {
+      '#admin-form-role': role,
+      '#admin-preset': { addEventListener() {} },
+      '#permission-grid': { addEventListener() {} },
+      '#permission-panel': { classList },
+      '#permission-super-hint': { classList },
+    };
+    const form = {
+      querySelector: selector => fields[selector],
+      querySelectorAll: () => boxes,
+      addEventListener() {},
+    };
+    const context = vm.createContext({
+      sessionStorage: { getItem: () => null },
+      mockModal: () => ({ root: { querySelector: () => form } }),
+    });
+    runFrontend('server/public/admin/app.js', context, source => source.replace(
+      /init\(\);\s*\}\)\(\);\s*$/,
+      "openModal = mockModal; openAdminForm({ role: 'operator', permissions: ['analytics:read'] }); })();",
+    ));
+    const checked = () => boxes.filter(box => box.checked).map(box => box.value);
+    for (const initial of [['analytics:read'], []]) {
+      boxes[0].checked = initial.length > 0;
+      for (const value of ['super_admin', 'operator']) {
+        role.value = value;
+        listeners.change();
+      }
+      assert.deepEqual(checked(), initial);
+    }
+  });
+
   test('小程序从我的报名取消下架活动，并在详情页重载后反映取消结果', async () => {
     const activityId = insertActivity({ title: '小程序取消报名复验' });
     const login = await loginUserWithPhone('mock:cancel-ui', '13777777721');
@@ -1042,6 +1197,52 @@ describe('小程序与后台联调回归', () => {
     assert.match(result.reply, /预算 30,000 元以内/);
     assert.ok(result.bikes.length > 0);
     assert.ok(result.bikes.every(bike => bike.price <= 3_000_000));
+  });
+
+  test('后台 AI 解读区分示例和真实请求，并检查角色权限与按钮状态', async () => {
+    const fields = {
+      '#content': {}, '#btn-ai': {}, '#ai-question': { value: '  怎么优化报名？  ' },
+      '#ai-insight-result': {},
+    };
+    let real = false;
+    let allowed = false;
+    let calls = 0;
+    let complete;
+    const context = vm.createContext({
+      DB: { analysis: { heat: [], trend: [0], funnel: [{ name: '访问', value: 0 }] } },
+      document: { querySelector: name => fields[name], querySelectorAll: () => [] },
+      Bridge: { isReal: () => real },
+      Perm: { canInterpret: () => allowed },
+      Api: { analytics: { interpret({ question }) {
+        calls++;
+        assert.equal(question, '怎么优化报名？');
+        return new Promise(resolve => { complete = resolve; });
+      } } },
+    });
+    runFrontend('admin/js/app.js', context, source => source.replace(/boot\(\);\s*$/, ''));
+    vm.runInContext('renderAnalysis()', context);
+    assert.match(fields['#content'].innerHTML, /查看示例解读/);
+    assert.doesNotMatch(fields['#content'].innerHTML, /NaN|Infinity|id="ai-question"/);
+    await vm.runInContext('doInterpret()', context);
+    assert.match(fields['#ai-insight-result'].innerHTML, /demo-sample/);
+
+    real = true;
+    vm.runInContext('renderAnalysis()', context);
+    assert.doesNotMatch(fields['#content'].innerHTML, /id="btn-ai"/);
+    await vm.runInContext('doInterpret()', context);
+    assert.equal(calls, 0);
+
+    allowed = true;
+    vm.runInContext('renderAnalysis()', context);
+    assert.match(fields['#content'].innerHTML, /id="btn-ai"/);
+    const request = vm.runInContext('doInterpret()', context);
+    assert.equal(fields['#btn-ai'].disabled, true);
+    await vm.runInContext('doInterpret()', context);
+    assert.equal(calls, 1);
+    complete({ summary: '样例 <待确认>' });
+    await request;
+    assert.equal(fields['#btn-ai'].disabled, false);
+    assert.match(fields['#ai-insight-result'].innerHTML, /样例 &lt;待确认&gt;/);
   });
 
   test('后台 Banner 表单允许留空创建和修改 sort=0 的标题', async () => {

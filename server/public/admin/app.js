@@ -25,6 +25,73 @@
   };
   const STATUS_LABELS = { draft: '草稿', published: '已发布', offline: '已下架' };
   const ROLE_LABELS = { super_admin: '超级管理员', operator: '运营管理员' };
+  const PERMISSION_LABELS = {
+    'analytics:read': '数据看板',
+    'analytics:interpret': 'AI 分析解读',
+    'content:manage': '管理首页内容、车型及上传图片',
+    'activity:read': '查看活动',
+    'activity:write': '新建 / 编辑活动',
+    'activity:publish': '发布 / 下架活动',
+    'activity:export_masked': '导出脱敏名单',
+    'activity:export': '导出完整手机号',
+    'user:read': '查看用户',
+    'user:write': '启用 / 禁用用户',
+    'admin:read': '查看后台账号',
+    'admin:write': '管理后台账号',
+    'audit:read': '查看审计日志',
+  };
+  const PERMISSION_ORDER = [
+    'analytics:read',
+    'analytics:interpret',
+    'content:manage',
+    'activity:read',
+    'activity:write',
+    'activity:publish',
+    'activity:export_masked',
+    'activity:export',
+    'user:read',
+    'user:write',
+    'admin:read',
+    'admin:write',
+    'audit:read',
+  ];
+  const SUPER_ONLY_PERMISSIONS = new Set([
+    'admin:read',
+    'admin:write',
+    'activity:export',
+    'analytics:interpret',
+    'audit:read',
+  ]);
+  const PERMISSION_PRESETS = [
+    { key: 'dashboard', label: '数据看板', permissions: ['analytics:read'] },
+    {
+      key: 'activity_user',
+      label: '活动 / 用户管理',
+      permissions: [
+        'activity:read',
+        'activity:write',
+        'activity:publish',
+        'activity:export_masked',
+        'user:read',
+        'user:write',
+      ],
+    },
+    {
+      key: 'operator',
+      label: '运营管理员',
+      permissions: [
+        'analytics:read',
+        'content:manage',
+        'activity:read',
+        'activity:write',
+        'activity:publish',
+        'activity:export_masked',
+        'user:read',
+        'user:write',
+      ],
+    },
+    { key: 'custom', label: '自定义权限', permissions: [] },
+  ];
 
   const state = {
     token: sessionStorage.getItem(TOKEN_KEY) || '',
@@ -173,27 +240,44 @@
   function showLogin() {
     $('#app-view').classList.add('hidden');
     $('#login-view').classList.remove('hidden');
-    $('#login-username').value = 'superadmin';
+    $('#login-username').value = '';
     $('#login-password').value = '';
-    setTimeout(() => $('#login-password')?.focus(), 50);
+    setTimeout(() => $('#login-username')?.focus(), 50);
   }
 
   function showApp() {
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
     const admin = state.admin || {};
-    $('#admin-name').textContent = admin.displayName || '管理员';
-    $('#admin-role').textContent = admin.roleLabel || ROLE_LABELS[admin.role] || '—';
+    const name = admin.displayName || '管理员';
+    const role = admin.roleLabel || ROLE_LABELS[admin.role] || '';
+    $('#admin-name').textContent = name;
+    $('#admin-role').textContent = role;
+    $('#admin-role').classList.toggle('hidden', !role || role === name);
     $('#admin-avatar').textContent = (admin.displayName || '管').slice(0, 1);
     $$('.nav-item').forEach((button) => {
-      if (button.dataset.page === 'admins' && admin.role !== 'super_admin') {
-        button.classList.add('hidden');
-      } else {
-        button.classList.remove('hidden');
-      }
+      button.classList.toggle('hidden', !canAccessPage(button.dataset.page));
     });
     const canInterpret = Array.isArray(admin.permissions) && admin.permissions.includes('analytics:interpret');
     $('#ai-generate').classList.toggle('hidden', !canInterpret);
+  }
+
+  const PAGE_PERMISSIONS = {
+    dashboard: 'analytics:read',
+    activities: 'activity:read',
+    users: 'user:read',
+    admins: 'admin:read',
+  };
+
+  function canAccessPage(page) {
+    const admin = state.admin;
+    if (!admin || !PAGE_PERMISSIONS[page]) return false;
+    if (admin.role === 'super_admin') return true;
+    return Array.isArray(admin.permissions) && admin.permissions.includes(PAGE_PERMISSIONS[page]);
+  }
+
+  function firstAllowedPage() {
+    return Object.keys(PAGE_PERMISSIONS).find(canAccessPage);
   }
 
   function logout(showToast = true) {
@@ -213,7 +297,7 @@
       const data = await api('/api/auth/admin/me');
       state.admin = data.admin;
       showApp();
-      await switchPage(location.hash.replace('#', '') || 'dashboard');
+      await switchPage(location.hash.replace('#', '') || firstAllowedPage());
     } catch {
       logout(false);
     }
@@ -239,7 +323,7 @@
       sessionStorage.setItem(TOKEN_KEY, data.token);
       showApp();
       toast(`欢迎回来，${data.admin.displayName}`, 'success');
-      await switchPage(location.hash.replace('#', '') || 'dashboard');
+      await switchPage(location.hash.replace('#', '') || firstAllowedPage());
     } catch (error) {
       errorBox.textContent = error.message || '登录失败';
       errorBox.classList.remove('hidden');
@@ -250,17 +334,21 @@
   }
 
   async function switchPage(page) {
-    if (!PAGE_META[page]) page = 'dashboard';
-    if (page === 'admins' && state.admin?.role !== 'super_admin') page = 'dashboard';
+    if (!canAccessPage(page)) page = firstAllowedPage();
     state.page = page;
-    if (location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
     $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
     $$('.page').forEach((section) => section.classList.add('hidden'));
+    $('#range-controls').classList.toggle('hidden', page !== 'dashboard');
+    if (!page) {
+      $('#page-title').textContent = '暂无可访问的运营页面';
+      $('#page-subtitle').textContent = '如需访问，请联系超级管理员。';
+      return;
+    }
+    if (location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
     $(`#page-${page}`).classList.remove('hidden');
     const [title, subtitle] = PAGE_META[page];
     $('#page-title').textContent = title;
     $('#page-subtitle').textContent = subtitle;
-    $('#range-controls').classList.toggle('hidden', page !== 'dashboard');
 
     if (page === 'dashboard') await loadDashboard();
     if (page === 'activities') await loadActivities();
@@ -428,7 +516,7 @@
     const bars = rows
       .map((row, index) => {
         const barHeight = Math.max(1, (row.signups / maxSignups) * innerHeight * 0.92);
-        return `<rect x="${(x(index) - barWidth / 2).toFixed(1)}" y="${(padding.top + innerHeight - barHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" rx="2" fill="#059669" opacity="0.16"><title>${row.day} 报名 ${row.signups}</title></rect>`;
+        return `<rect x="${(x(index) - barWidth / 2).toFixed(1)}" y="${(padding.top + innerHeight - barHeight).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" rx="2" fill="#d9d9d6"><title>${row.day} 报名 ${row.signups}</title></rect>`;
       })
       .join('');
     const grid = [0, 0.25, 0.5, 0.75, 1]
@@ -449,19 +537,19 @@
     const dots = rows
       .map(
         (row, index) =>
-          `<circle class="chart-dot" cx="${x(index)}" cy="${y(row.pv)}" r="2.4" fill="#d92d20"><title>${row.day} PV ${row.pv}</title></circle>`,
+          `<circle class="chart-dot" cx="${x(index)}" cy="${y(row.pv)}" r="2.4" fill="#000000"><title>${row.day} PV ${row.pv}</title></circle>`,
       )
       .join('');
     container.innerHTML = `
       <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="访问趋势折线图">
         ${bars}
         ${grid}
-        <polygon class="chart-area" fill="#d92d20" points="${area}"></polygon>
-        <polyline class="chart-line" stroke="#d92d20" points="${line('pv')}"></polyline>
-        <polyline class="chart-line" stroke="#2563eb" points="${line('uv')}"></polyline>
+        <polygon class="chart-area" fill="#000000" points="${area}"></polygon>
+        <polyline class="chart-line" stroke="#000000" points="${line('pv')}"></polyline>
+        <polyline class="chart-line" stroke="#5a5a57" stroke-dasharray="5 4" points="${line('uv')}"></polyline>
         ${dots}
         ${labels}
-        <text class="chart-axis" x="${padding.left + innerWidth}" y="${padding.top - 6}" text-anchor="end">绿色柱：报名（峰值 ${maxSignups}）</text>
+        <text class="chart-axis" x="${padding.left + innerWidth}" y="${padding.top - 6}" text-anchor="end">灰色柱：报名（峰值 ${maxSignups}）</text>
       </svg>`;
   }
 
@@ -627,11 +715,13 @@
       .map((activity) => {
         const ratio = activity.quota ? Math.min(100, (activity.signupCount / activity.quota) * 100) : 0;
         const quotaClass = ratio >= 100 ? 'full' : ratio >= 80 ? 'warn' : '';
+        const day = formatTime(activity.startAt, false);
+        const plateDay = day === '—' ? '--' : day.slice(5).replace('-', '.');
         return `
         <tr>
           <td>
             <div class="cell-title">
-              <img class="cell-thumb" src="${escapeHtml(activity.cover || 'assets/cover-gs.svg')}" alt="" onerror="this.src='assets/cover-gs.svg'" />
+              <span class="plate plate-date">${plateDay}</span>
               <div>
                 <strong>${escapeHtml(activity.title)}</strong>
                 <small>${escapeHtml(activity.location || '未设置地点')}</small>
@@ -663,7 +753,7 @@
     $('#activity-table').innerHTML = `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>活动</th><th>时间</th><th>名额 / 报名</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>活动</th><th>时间</th><th>报名 / 名额</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;
@@ -1028,6 +1118,21 @@
     }
   }
 
+  function permissionPresetFor(permissions) {
+    const current = [...(permissions || [])].sort();
+    const preset = PERMISSION_PRESETS.find(
+      (item) => item.key !== 'custom' && JSON.stringify([...item.permissions].sort()) === JSON.stringify(current),
+    );
+    return preset ? preset.key : 'custom';
+  }
+
+  function permissionSummary(permissions) {
+    const labels = (permissions || []).map((key) => PERMISSION_LABELS[key]).filter(Boolean);
+    if (!labels.length) return '无权限';
+    if (labels.length > 3) return `${labels.slice(0, 2).join('、')} 等 ${labels.length} 项`;
+    return labels.join('、');
+  }
+
   function renderAdminTable(data) {
     if (!data.list.length) {
       $('#admin-table').innerHTML = '<div class="table-empty">暂无后台账号</div>';
@@ -1043,7 +1148,10 @@
               <div><strong>${escapeHtml(admin.displayName)}</strong><small class="mono">${escapeHtml(admin.username)}</small></div>
             </div>
           </td>
-          <td>${escapeHtml(admin.roleLabel || ROLE_LABELS[admin.role])}</td>
+          <td>
+            <div>${escapeHtml(admin.roleLabel || ROLE_LABELS[admin.role])}</div>
+            <small class="muted">${escapeHtml(permissionSummary(admin.permissions))}</small>
+          </td>
           <td><span class="status status-${admin.status}">${admin.status === 'active' ? '启用' : '禁用'}</span></td>
           <td>${formatTime(admin.lastLoginAt)}</td>
           <td>${formatTime(admin.createdAt, false)}</td>
@@ -1059,16 +1167,28 @@
     $('#admin-table').innerHTML = `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>账号</th><th>角色</th><th>状态</th><th>最近登录</th><th>创建时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>账号</th><th>权限</th><th>状态</th><th>最近登录</th><th>创建时间</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;
   }
 
   function openAdminForm(admin = null) {
+    const isSuper = admin?.role === 'super_admin';
+    const selected = new Set(admin ? admin.permissions : PERMISSION_PRESETS[2].permissions);
+    const initialPreset = isSuper ? 'custom' : admin ? permissionPresetFor(admin.permissions) : 'operator';
+    const boxes = PERMISSION_ORDER.map((key) => {
+      const superOnly = SUPER_ONLY_PERMISSIONS.has(key);
+      return `<label class="permission-item ${superOnly ? 'permission-super' : ''}">
+        <input type="checkbox" name="permissions" value="${key}" ${!superOnly && !isSuper && selected.has(key) ? 'checked' : ''} ${superOnly ? 'disabled' : ''} />
+        <span>${PERMISSION_LABELS[key]}</span>
+        ${superOnly ? '<em>仅超管</em>' : ''}
+      </label>`;
+    }).join('');
+
     const modal = openModal({
       title: admin ? '编辑后台账号' : '新建后台账号',
-      subtitle: admin ? admin.username : '至少两种角色：超级管理员 / 运营管理员',
+      subtitle: admin ? admin.username : '按角色预设或自定义权限，账号只能看到授权范围内的页面和操作',
       body: `
         <form id="admin-form">
           <div class="form-row">
@@ -1081,10 +1201,10 @@
               : `<label class="field"><span>初始密码 *</span><input name="password" type="password" required minlength="8" maxlength="128" placeholder="至少 8 位" /></label>`
           }
           <div class="form-row">
-            <label class="field"><span>角色 *</span>
-              <select name="role">
-                <option value="operator" ${admin?.role === 'operator' ? 'selected' : ''}>运营管理员（活动 / 用户 / 分析）</option>
-                <option value="super_admin" ${admin?.role === 'super_admin' ? 'selected' : ''}>超级管理员（含账号管理）</option>
+            <label class="field"><span>账号角色 *</span>
+              <select name="role" id="admin-form-role">
+                <option value="operator" ${admin?.role !== 'super_admin' ? 'selected' : ''}>运营账号（按下方权限）</option>
+                <option value="super_admin" ${admin?.role === 'super_admin' ? 'selected' : ''}>超级管理员（全部权限）</option>
               </select>
             </label>
             <label class="field"><span>状态</span>
@@ -1094,6 +1214,16 @@
               </select>
             </label>
           </div>
+          <div id="permission-panel" class="${isSuper ? 'hidden' : ''}">
+            <label class="field"><span>权限预设</span>
+              <select id="admin-preset">
+                ${PERMISSION_PRESETS.map((preset) => `<option value="${preset.key}" ${initialPreset === preset.key ? 'selected' : ''}>${preset.label}</option>`).join('')}
+              </select>
+            </label>
+            <div id="permission-grid" class="permission-grid operator-mode">${boxes}</div>
+            <p class="form-hint">“仅超管”权限只允许分配给超级管理员；运营账号默认不含完整手机号、AI 解读和账号管理。</p>
+          </div>
+          <p id="permission-super-hint" class="form-hint ${isSuper ? '' : 'hidden'}">超级管理员默认拥有全部权限，无需逐项勾选。</p>
           <p class="form-hint">不能禁用自己，也不能移除最后一名启用的超级管理员。</p>
           <p class="form-error hidden" id="admin-form-error"></p>
           <div class="modal-foot">
@@ -1102,28 +1232,66 @@
           </div>
         </form>`,
     });
-    $('#admin-form', modal.root).addEventListener('submit', async (event) => {
+
+    const form = $('#admin-form', modal.root);
+    const roleSelect = $('#admin-form-role', form);
+    const presetSelect = $('#admin-preset', form);
+    const grid = $('#permission-grid', form);
+    const panel = $('#permission-panel', form);
+    const superHint = $('#permission-super-hint', form);
+    const checkboxes = () => $$('input[name="permissions"]', form);
+
+    const setBoxes = (permissions) => {
+      const wanted = new Set(permissions);
+      checkboxes().forEach((box) => {
+        box.checked = wanted.has(box.value);
+      });
+    };
+    const syncPreset = () => {
+      const checked = checkboxes().filter((box) => box.checked).map((box) => box.value);
+      presetSelect.value = permissionPresetFor(checked);
+    };
+    const applyRoleMode = () => {
+      const superMode = roleSelect.value === 'super_admin';
+      panel.classList.toggle('hidden', superMode);
+      superHint.classList.toggle('hidden', !superMode);
+    };
+
+    roleSelect.addEventListener('change', applyRoleMode);
+    presetSelect.addEventListener('change', () => {
+      if (presetSelect.value === 'custom') return;
+      const preset = PERMISSION_PRESETS.find((item) => item.key === presetSelect.value);
+      if (preset) setBoxes(preset.permissions);
+    });
+    grid.addEventListener('change', syncPreset);
+
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const form = event.currentTarget;
-      const data = Object.fromEntries(new FormData(form).entries());
+      const formData = new FormData(form);
+      const data = Object.fromEntries(formData.entries());
       const box = $('#admin-form-error', form);
       const submit = $('button[type="submit"]', form);
+      const permissions = roleSelect.value === 'super_admin'
+        ? undefined
+        : checkboxes().filter((item) => item.checked).map((item) => item.value);
       submit.disabled = true;
       try {
+        const body = {
+          displayName: data.displayName,
+          role: roleSelect.value,
+          status: data.status,
+          ...(roleSelect.value === 'super_admin' ? {} : { permissions }),
+        };
         if (admin) {
-          await api(`/api/admin/admins/${admin.id}`, {
-            method: 'PUT',
-            body: { displayName: data.displayName, role: data.role, status: data.status },
-          });
+          await api(`/api/admin/admins/${admin.id}`, { method: 'PUT', body });
           toast('账号已更新', 'success');
         } else {
           await api('/api/admin/admins', {
             method: 'POST',
             body: {
+              ...body,
               username: data.username,
               password: data.password,
-              displayName: data.displayName,
-              role: data.role,
             },
           });
           toast('账号已创建', 'success');
