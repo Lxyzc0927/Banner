@@ -137,7 +137,7 @@ function register(router) {
       where.push('b.category = ?');
       params.push(category);
     }
-    if (cc !== null) {
+    if (cc) {
       where.push('b.cc = ?');
       params.push(cc);
     }
@@ -181,13 +181,8 @@ function register(router) {
     ctx.ok(bikeDetail(ctx.db, row, ctx.user?.id || null));
   });
 
-  router.post('/api/upload', requireAdmin(), (ctx) => {
-    const url = saveUpload(ctx);
-    ctx.ok({ url });
-  });
-
   // ---------------- 管理端：车型 CRUD ----------------
-  router.get('/api/admin/bikes', requireAdmin(), (ctx) => {
+  router.get('/api/admin/bikes', requireAdmin('content:manage'), (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const category = string(ctx.query.category, 'category', { max: 60 });
@@ -222,7 +217,7 @@ function register(router) {
     });
   });
 
-  router.post('/api/admin/bikes', requireAdmin(), (ctx) => {
+  router.post('/api/admin/bikes', requireAdmin('content:manage'), (ctx) => {
     const input = readBikeInput(asObject(ctx.body || {}));
     const id = transaction(ctx.db, () => {
       const now = nowIso();
@@ -253,13 +248,13 @@ function register(router) {
     ctx.json({ code: 0, message: '车型已创建', data: { id } }, 201);
   });
 
-  router.get('/api/admin/bikes/:id', requireAdmin(), (ctx) => {
+  router.get('/api/admin/bikes/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '车型 id', { required: true, min: 1 });
     const row = getBikeOrThrow(ctx.db, id);
     ctx.ok(bikeDetail(ctx.db, row, null));
   });
 
-  router.put('/api/admin/bikes/:id', requireAdmin(), (ctx) => {
+  router.put('/api/admin/bikes/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '车型 id', { required: true, min: 1 });
     const current = getBikeOrThrow(ctx.db, id);
     const input = readBikeInput(asObject(ctx.body || {}), current);
@@ -289,7 +284,7 @@ function register(router) {
     ctx.ok(bikeDetail(ctx.db, getBikeOrThrow(ctx.db, id), null));
   });
 
-  router.delete('/api/admin/bikes/:id', requireAdmin(), (ctx) => {
+  router.delete('/api/admin/bikes/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '车型 id', { required: true, min: 1 });
     getBikeOrThrow(ctx.db, id);
     ctx.db.prepare('DELETE FROM bike WHERE id = ?').run(id);

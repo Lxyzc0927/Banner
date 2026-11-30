@@ -34,9 +34,15 @@ function readBannerInput(body, base = null) {
     ? enumValue(body.linkType, 'linkType', BANNER_LINK_TYPES, { required: true })
     : source.link_type || 'none';
   const linkUrl = has('linkUrl')
-    ? string(body.linkUrl, '跳转地址', { max: 200 })
+    ? String(integer(body.linkUrl, '跳转地址', { required: true, min: 1 }))
     : source.link_url ?? null;
-  const sort = has('sort') ? integer(body.sort, 'sort', { min: 0, defaultValue: 0 }) : source.sort ?? 0;
+  let sort = source.sort ?? 0;
+  if (has('sort')) {
+    if (typeof body.sort !== 'number' || !Number.isSafeInteger(body.sort)) {
+      throw errors.badRequest('sort 必须是安全整数');
+    }
+    sort = body.sort;
+  }
   const status = has('status')
     ? integer(body.status, 'status', { min: 0, max: 1, defaultValue: 1 })
     : source.status ?? 1;
@@ -114,7 +120,7 @@ function register(router) {
   });
 
   // ---------------- 管理端：Banner ----------------
-  router.get('/api/admin/banners', requireAdmin(), (ctx) => {
+  router.get('/api/admin/banners', requireAdmin('content:manage'), (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM banner').get().count;
     const rows = ctx.db
@@ -123,7 +129,7 @@ function register(router) {
     ctx.ok({ list: rows.map((row) => bannerView(row, { admin: true })), total, page, pageSize });
   });
 
-  router.post('/api/admin/banners', requireAdmin(), (ctx) => {
+  router.post('/api/admin/banners', requireAdmin('content:manage'), (ctx) => {
     const input = readBannerInput(asObject(ctx.body || {}));
     const now = nowIso();
     const info = ctx.db
@@ -137,7 +143,7 @@ function register(router) {
     ctx.json({ code: 0, message: '轮播图已创建', data: { id } }, 201);
   });
 
-  router.put('/api/admin/banners/:id', requireAdmin(), (ctx) => {
+  router.put('/api/admin/banners/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '轮播图 id', { required: true, min: 1 });
     const current = getBannerOrThrow(ctx.db, id);
     const input = readBannerInput(asObject(ctx.body || {}), current);
@@ -151,7 +157,7 @@ function register(router) {
     ctx.ok(bannerView(getBannerOrThrow(ctx.db, id), { admin: true }));
   });
 
-  router.delete('/api/admin/banners/:id', requireAdmin(), (ctx) => {
+  router.delete('/api/admin/banners/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '轮播图 id', { required: true, min: 1 });
     getBannerOrThrow(ctx.db, id);
     ctx.db.prepare('DELETE FROM banner WHERE id = ?').run(id);
@@ -160,7 +166,7 @@ function register(router) {
   });
 
   // ---------------- 管理端：资讯 ----------------
-  router.get('/api/admin/news', requireAdmin(), (ctx) => {
+  router.get('/api/admin/news', requireAdmin('content:manage'), (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM news').get().count;
     const rows = ctx.db
@@ -169,7 +175,7 @@ function register(router) {
     ctx.ok({ list: rows.map((row) => newsView(row, { admin: true })), total, page, pageSize });
   });
 
-  router.post('/api/admin/news', requireAdmin(), (ctx) => {
+  router.post('/api/admin/news', requireAdmin('content:manage'), (ctx) => {
     const input = readNewsInput(asObject(ctx.body || {}));
     const now = nowIso();
     const info = ctx.db
@@ -183,7 +189,7 @@ function register(router) {
     ctx.json({ code: 0, message: '资讯已创建', data: { id } }, 201);
   });
 
-  router.put('/api/admin/news/:id', requireAdmin(), (ctx) => {
+  router.put('/api/admin/news/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '资讯 id', { required: true, min: 1 });
     const current = getNewsOrThrow(ctx.db, id);
     const input = readNewsInput(asObject(ctx.body || {}), current);
@@ -197,7 +203,7 @@ function register(router) {
     ctx.ok(newsView(getNewsOrThrow(ctx.db, id), { admin: true }));
   });
 
-  router.delete('/api/admin/news/:id', requireAdmin(), (ctx) => {
+  router.delete('/api/admin/news/:id', requireAdmin('content:manage'), (ctx) => {
     const id = integer(ctx.params.id, '资讯 id', { required: true, min: 1 });
     getNewsOrThrow(ctx.db, id);
     ctx.db.prepare('DELETE FROM news WHERE id = ?').run(id);
