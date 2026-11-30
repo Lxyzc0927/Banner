@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS admin_user (
   password_hash TEXT NOT NULL,
   display_name  TEXT NOT NULL,
   role          TEXT NOT NULL CHECK (role IN ('super_admin', 'operator')),
+  permissions   TEXT,
   status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
   last_login_at TEXT,
   created_at    TEXT NOT NULL,

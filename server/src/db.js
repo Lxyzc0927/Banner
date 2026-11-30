@@ -13,6 +13,13 @@ function ensureDir(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
 }
 
+function ensureAdminPermissionsColumn(db) {
+  const columns = db.prepare('PRAGMA table_info(admin_user)').all();
+  if (!columns.some((column) => column.name === 'permissions')) {
+    db.exec('ALTER TABLE admin_user ADD COLUMN permissions TEXT;');
+  }
+}
+
 function openDatabase(file = config.dbPath, { migrate = true } = {}) {
   ensureDir(file);
   const db = new DatabaseSync(file);
@@ -22,7 +29,10 @@ function openDatabase(file = config.dbPath, { migrate = true } = {}) {
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA synchronous = NORMAL;');
   }
-  if (migrate) db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+  if (migrate) {
+    db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+    ensureAdminPermissionsColumn(db);
+  }
   return db;
 }
 

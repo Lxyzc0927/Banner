@@ -236,6 +236,99 @@ describe('基础与后台账号', () => {
     assert.equal(duplicate.body.code, 1006);
   });
 
+  test('可以创建只看数据看板的账号，权限立即生效', async () => {
+    const created = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'dashboard_only',
+        password: 'Dashboard@123',
+        displayName: '数据看板账号',
+        role: 'operator',
+        permissions: ['analytics:read'],
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.roleLabel, '数据看板');
+    assert.deepEqual(created.body.data.permissions, ['analytics:read']);
+
+    const login = await api('/api/auth/admin/login', {
+      method: 'POST',
+      body: { username: 'dashboard_only', password: 'Dashboard@123' },
+    });
+    assert.equal(login.body.code, 0);
+    const token = login.body.data.token;
+
+    const summary = await api('/api/admin/analytics/summary', { token });
+    assert.equal(summary.status, 200);
+    const activities = await api('/api/admin/activities', { token });
+    assert.equal(activities.status, 403);
+    const users = await api('/api/admin/users', { token });
+    assert.equal(users.status, 403);
+    const interpret = await api('/api/admin/analytics/interpret', {
+      method: 'POST',
+      token,
+      body: {},
+    });
+    assert.equal(interpret.status, 403);
+
+    const updated = await api(`/api/admin/admins/${created.body.data.id}`, {
+      method: 'PUT',
+      token: superToken,
+      body: { permissions: ['analytics:read', 'activity:read', 'user:read'] },
+    });
+    assert.equal(updated.body.code, 0);
+    assert.equal(updated.body.data.roleLabel, '自定义权限');
+    assert.equal((await api('/api/admin/activities', { token })).status, 200);
+    assert.equal((await api('/api/admin/users', { token })).status, 200);
+  });
+
+  test('可以创建活动/用户管理账号，并拒绝运营账号分配超管专属权限', async () => {
+    const created = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'activity_user',
+        password: 'Activity@123',
+        displayName: '活动用户账号',
+        role: 'operator',
+        permissions: [
+          'activity:read',
+          'activity:write',
+          'activity:publish',
+          'activity:export_masked',
+          'user:read',
+          'user:write',
+        ],
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.roleLabel, '活动 / 用户管理员');
+
+    const login = await api('/api/auth/admin/login', {
+      method: 'POST',
+      body: { username: 'activity_user', password: 'Activity@123' },
+    });
+    const token = login.body.data.token;
+    assert.equal((await api('/api/admin/activities', { token })).status, 200);
+    assert.equal((await api('/api/admin/users', { token })).status, 200);
+    assert.equal((await api('/api/admin/analytics/summary', { token })).status, 403);
+    assert.equal((await api('/api/admin/admins', { token })).status, 403);
+
+    const denied = await api('/api/admin/admins', {
+      method: 'POST',
+      token: superToken,
+      body: {
+        username: 'sneaky_admin',
+        password: 'Sneaky@123',
+        displayName: '越权账号',
+        role: 'operator',
+        permissions: ['admin:write'],
+      },
+    });
+    assert.equal(denied.status, 403);
+  });
+
   test('不能禁用当前登录账号，也不能移除最后一名超级管理员', async () => {
     const self = await api('/api/admin/admins/1', {
       method: 'PUT',
