@@ -15,7 +15,7 @@ const PAGE_META = {
   bike: { title: '车型管理', desc: '车型主数据与图集：完整 CRUD、参数校验、图片上传、分页搜索' },
   activity: { title: '活动管理', desc: '活动发布与下架、报名人数统计、名单导出' },
   user: { title: '用户管理', desc: '后台账号角色权限（至少两角色）、C 端用户查询与禁用' },
-  analysis: { title: '数据分析', desc: '基于模拟数据出图：模块热度、访问趋势、转化漏斗' }
+  analysis: { title: '数据分析', desc: '模块热度、访问趋势、转化漏斗与 AI 智能解读' }
 };
 
 function q(sel) { return document.querySelector(sel); }
@@ -193,7 +193,7 @@ async function exportSignups(id) {
   if (!done) return;
   const a = DB.activities.find(x => x.id === id);
   const names = DB.signups.filter(s => s.activity === a.name).map(s => s.name);
-  toast('已导出名单（演示）：' + (names.length ? names.join('、') : '暂无报名记录'));
+  toast('本地报名名单：' + (names.length ? names.join('、') : '暂无报名记录'));
 }
 
 /* 用户管理 */
@@ -223,17 +223,90 @@ async function toggleUser(id) {
 
 /* 数据分析 */
 function renderAnalysis() {
-  const maxHeat = Math.max(...DB.analysis.heat.map(x => x.value));
+  const maxHeat = Math.max(1, ...DB.analysis.heat.map(x => x.value));
   const heat = DB.analysis.heat.map(x => `<div class="bar-row"><span class="bar-label">${x.name}</span>
     <span class="bar-track"><span class="bar-fill" style="width:${x.value / maxHeat * 100}%"></span></span><span class="bar-value">${x.value}</span></div>`).join('');
-  const t = DB.analysis.trend, maxT = Math.max(...t), pts = t.map((v, i) => `${i / (t.length - 1) * 500},${110 - v / maxT * 100}`).join(' ');
+  const t = DB.analysis.trend, maxT = Math.max(1, ...t);
+  const pts = t.map((v, i) => `${i / Math.max(1, t.length - 1) * 500},${110 - v / maxT * 100}`).join(' ');
+  const funnelBase = DB.analysis.funnel[0]?.value || 1;
   const funnel = DB.analysis.funnel.map(x => `<div class="funnel-step"><div class="funnel-label"><span>${x.name}</span><span>${x.value}</span></div>
-    <div class="funnel-bar" style="width:${x.value / DB.analysis.funnel[0].value * 100}%"></div></div>`).join('');
+    <div class="funnel-bar" style="width:${x.value / funnelBase * 100}%"></div></div>`).join('');
+  const real = Bridge.isReal();
+  const canAi = !real || Perm.canInterpret();
   q('#content').innerHTML = `<div class="charts">
     <div class="chart-card"><h3>模块热度</h3>${heat}</div>
-    <div class="chart-card"><h3>访问趋势（近 12 期）</h3><svg viewBox="0 0 500 120" width="100%" height="120">
+    <div class="chart-card"><h3>访问趋势</h3><svg viewBox="0 0 500 120" width="100%" height="120">
       <line x1="0" y1="110" x2="500" y2="110" stroke="#e8e9ec"/><polyline points="${pts}" fill="none" stroke="#185fa5" stroke-width="2"/></svg></div>
-    <div class="chart-card"><h3>转化漏斗</h3>${funnel}</div></div>`;
+    <div class="chart-card"><h3>转化漏斗</h3>${funnel}</div></div>
+    <div class="chart-card" style="margin-top:16px">
+      <h3>AI 智能解读</h3>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        ${real && canAi ? '<input id="ai-question" aria-label="补充问题" maxlength="300" placeholder="补充问题（选填），如：漏斗流失该从哪里优化？" style="flex:1;padding:8px 10px;border:1px solid #e8e9ec;border-radius:8px;font-size:13px">' : ''}
+        ${canAi ? `<button class="primary" id="btn-ai" onclick="doInterpret()">${real ? '生成解读' : '查看示例解读'}</button>` : '<span class="tag tag-off">当前角色无解读权限</span>'}
+      </div>
+      <div id="ai-insight-result" role="status" style="font-size:13px;line-height:1.6;color:#888"></div>
+    </div>`;
+}
+
+/* AI 智能解读：真实模式调后端 /analytics/interpret；演示模式给样例；operator 无权限时提示 */
+async function doInterpret() {
+  const box = q('#ai-insight-result');
+  const btn = q('#btn-ai');
+  if (!box || !btn || btn.disabled) return;
+  const real = Bridge.isReal();
+
+  if (real && !Perm.canInterpret()) {
+    box.textContent = '当前账号没有 AI 解读权限。';
+    return;
+  }
+  if (real) {
+    const question = q('#ai-question').value.trim();
+    btn.disabled = true;
+    btn.textContent = '解读中…';
+    box.textContent = '正在分析数据，请稍候…';
+    try {
+      const insight = await Api.analytics.interpret({ question });
+      if (insight) box.innerHTML = aiInsightHTML(insight);
+      else box.textContent = '接口未返回解读结果，请稍后重试。';
+    } catch (e) {
+      box.textContent = '解读失败：' + (e?.message || e);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '生成解读';
+    }
+  } else {
+    box.innerHTML = aiInsightHTML({
+      headline: '访客 345 人，报名转化率 37.97%',
+      summary: '近 30 天共产生 5541 次浏览、345 位访客、1808 个会话，报名成功 131 人，报名/访客转化率 37.97%。漏斗最大流失发生在「查看活动详情 → 点击报名」，流失率 54.89%，漏斗总转化率 7.25%。',
+      findings: [
+        { title: '首页是当前流量入口', evidence: 'PV 占比 32.63%', implication: '首屏内容直接影响活动曝光' },
+        { title: '漏斗卡在报名环节', evidence: '流失率 54.89%', implication: '优先排查授权与名额提示' }
+      ],
+      recommendations: [
+        { priority: 'P0', action: '排查报名按钮可见性与手机号授权成功率', owner: '产品', expectedImpact: '预计提升约 1.6 个百分点' }
+      ],
+      risks: ['数据为模拟访问数据，结论需真实埋点复核'],
+      confidence: 'medium', source: 'demo', model: 'demo-sample'
+    });
+  }
+
+}
+
+function aiInsightHTML(i) {
+  const findings = (i.findings || []).map(f =>
+    `<div style="margin:8px 0"><b>${esc(f.title || '')}</b><div style="font-size:12px;color:#666">证据：${esc(f.evidence || '')}</div><div style="font-size:12px;color:#666">含义：${esc(f.implication || '')}</div></div>`).join('');
+  const recs = (i.recommendations || []).map(r =>
+    `<div style="margin:6px 0"><span class="tag ${r.priority === 'P0' ? 'tag-off' : 'tag-warn'}">${esc(r.priority || '')}</span> ${esc(r.action || '')} <span style="color:#888">（${esc(r.owner || '')} · ${esc(r.expectedImpact || '')}）</span></div>`).join('');
+  const risks = (i.risks || []).map(r => `<li>${esc(r)}</li>`).join('');
+  return `<div style="color:#333">
+    <div style="font-size:15px;font-weight:500;margin:4px 0 8px">${esc(i.headline || '')}</div>
+    <div style="font-size:13px;line-height:1.7">${esc(i.summary || '')}</div>
+    <hr style="border:0;border-top:1px solid #e8e9ec;margin:12px 0">
+    <div style="font-weight:500">关键发现</div>${findings}
+    <div style="font-weight:500;margin-top:10px">优化建议</div>${recs}
+    ${risks ? `<div style="font-weight:500;margin-top:10px">风险提示</div><ul style="font-size:12px;color:#666">${risks}</ul>` : ''}
+    <div style="font-size:11px;color:#999;margin-top:8px">来源：${esc(i.source || '-')} · 模型：${esc(i.model || '-')} · 置信度：${esc(i.confidence || '-')}</div>
+  </div>`;
 }
 
 /* 弹窗表单：校验 + 二次确认 */
@@ -406,7 +479,7 @@ document.querySelectorAll('.sidebar nav a').forEach(a => a.addEventListener('cli
 /* 启动：应用联调配置；真实模式先登录再渲染 */
 async function boot() {
   Bridge.applyConfig();
-  updateModeBadge();
+  q('#mode-badge').hidden = Bridge.isReal();
   if (Bridge.isReal()) {
     if (typeof Perm === 'undefined' || !Perm.hasSession()) {
       const ok = await Bridge.showLogin();
@@ -415,20 +488,5 @@ async function boot() {
     await Bridge.loadAll();
   }
   render();
-}
-function updateModeBadge() {
-  const el = q('#mode-badge');
-  if (!el) return;
-  el.textContent = Bridge.isReal() ? '● 联调模式' : '● 演示模式';
-  el.style.color = Bridge.isReal() ? '#c0392b' : '#888';
-}
-async function toggleMode() {
-  const real = !Bridge.isReal();
-  const base = real ? prompt('输入后端地址（留空用已保存地址），例如 http://192.168.1.10:3000', Bridge.baseURL) : '';
-  if (base === null || !Bridge.setReal(real, base.trim() || undefined)) return;
-  const url = new URL(location.href);
-  url.searchParams.delete('base');
-  url.searchParams.set('real', real ? '1' : '0');
-  location.replace(url.href);
 }
 boot();
