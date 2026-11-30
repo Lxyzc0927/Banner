@@ -5,6 +5,7 @@ const path = require('node:path');
 const { config } = require('./config');
 
 const SCHEMA_PATH = path.join(__dirname, '..', 'sql', 'schema.sql');
+const TASK3_SCHEMA_PATH = path.join(__dirname, '..', 'sql', 'schema_task3.sql');
 
 // 'sqlite' | 'mysql'，由环境变量 DB_DRIVER 决定，默认 sqlite（保持旧行为）
 const DRIVER = (process.env.DB_DRIVER || 'sqlite').toLowerCase();
@@ -47,6 +48,7 @@ function openDatabase(file = config.dbPath, { migrate = true } = {}) {
   }
   if (migrate) {
     db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+    if (fs.existsSync(TASK3_SCHEMA_PATH)) db.exec(fs.readFileSync(TASK3_SCHEMA_PATH, 'utf8'));
     ensureAdminPermissionsColumn(db);
   }
   return db;
@@ -227,6 +229,7 @@ function createDbHandle() {
 
 module.exports = {
   SCHEMA_PATH,
+  TASK3_SCHEMA_PATH,
   DRIVER,
   mysqlConfig,
   openDatabase,
