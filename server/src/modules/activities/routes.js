@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { CODES, errors } = require('../../errors');
 const { requireAdmin, requireUser, optionalUser } = require('../../middleware');
-const { hasPermission } = require('../../auth');
+const { adminHasPermission } = require('../../auth');
 const {
   asObject,
   string,
@@ -145,7 +145,7 @@ function signupNumber(activityId) {
 /** 运营管理员只能看脱敏手机号；只有超级管理员可看完整手机号。 */
 function phoneView(ctx, phone) {
   if (!phone) return phone;
-  if (hasPermission(ctx.admin?.role, 'activity:export')) return phone;
+  if (adminHasPermission(ctx.admin, 'activity:export')) return phone;
   return String(phone).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
 }
 
@@ -477,9 +477,9 @@ function register(router) {
   });
 
   router.get('/api/admin/activities/:id/signups/export', requireAdmin('activity:read'), (ctx) => {
-    const fullPhone = hasPermission(ctx.admin.role, 'activity:export');
-    const canMasked = hasPermission(ctx.admin.role, 'activity:export_masked');
-    if (!fullPhone && !canMasked) throw errors.forbidden('当前角色没有名单导出权限');
+    const fullPhone = adminHasPermission(ctx.admin, 'activity:export');
+    const canMasked = adminHasPermission(ctx.admin, 'activity:export_masked');
+    if (!fullPhone && !canMasked) throw errors.forbidden('当前账号没有名单导出权限');
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const activity = getActivityOrThrow(ctx.db, id);
     const status = enumValue(ctx.query.status, 'status', ['confirmed', 'cancelled'], { defaultValue: null });

@@ -2,7 +2,16 @@
 
 const { CODES, errors } = require('../../errors');
 const { config } = require('../../config');
-const { signToken, verifyPassword, parseTtl, ROLE_LABELS, ROLE_PERMISSIONS } = require('../../auth');
+const {
+  signToken,
+  verifyPassword,
+  parseTtl,
+  ROLE_LABELS,
+  ROLE_PERMISSIONS,
+  PERMISSION_LABELS,
+  PERMISSION_PRESETS,
+  SUPER_ONLY_PERMISSIONS,
+} = require('../../auth');
 const { publicUser, publicAdmin, requireUser, requireAdmin } = require('../../middleware');
 const { code2Session, getPhoneNumber } = require('../../wechat');
 const { asObject, string, phone: parsePhone } = require('../../validate');
@@ -164,6 +173,12 @@ function register(router) {
         label,
         permissions: [...ROLE_PERMISSIONS[value]],
       })),
+      permissions: Object.entries(PERMISSION_LABELS).map(([key, label]) => ({
+        key,
+        label,
+        superOnly: SUPER_ONLY_PERMISSIONS.has(key),
+      })),
+      presets: PERMISSION_PRESETS,
     });
   });
 }

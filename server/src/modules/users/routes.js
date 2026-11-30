@@ -2,14 +2,14 @@
 
 const { errors } = require('../../errors');
 const { requireAdmin, requireUser, publicUser } = require('../../middleware');
-const { hasPermission } = require('../../auth');
+const { adminHasPermission } = require('../../auth');
 const { pagination, string, enumValue, integer, asObject } = require('../../validate');
 const { nowIso } = require('../../time');
 const { audit } = require('../../audit');
 
 function phoneView(ctx, phone) {
   if (!phone) return phone;
-  if (hasPermission(ctx.admin?.role, 'activity:export')) return phone;
+  if (adminHasPermission(ctx.admin, 'activity:export')) return phone;
   return String(phone).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
 }
 

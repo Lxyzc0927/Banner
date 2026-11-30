@@ -20,7 +20,7 @@ function imageExtension(data) {
 }
 
 function register(router) {
-  router.post('/api/upload', requireAdmin(), async (ctx) => {
+  router.post('/api/upload', requireAdmin('content:manage'), async (ctx) => {
     const contentType = ctx.req.headers['content-type'] || '';
     if (!/^multipart\/form-data\s*;/i.test(contentType)) {
       throw errors.badRequest('请以 multipart/form-data 上传图片');
