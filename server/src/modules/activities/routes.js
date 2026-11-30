@@ -21,7 +21,7 @@ const {
   timeModifier,
   localDayStartIso,
 } = require('../../time');
-const { transaction } = require('../../db');
+const { transactionAsync } = require('../../db');
 const { audit } = require('../../audit');
 const { toCsv } = require('../../csv');
 const { recordEvent } = require('../track/events');
@@ -603,7 +603,7 @@ function register(router) {
     });
   });
 
-  router.post('/api/activities/:id/signup', requireUser, (ctx) => {
+  router.post('/api/activities/:id/signup', requireUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const body = asObject(ctx.body || {});
     const remark = string(body.remark, '备注', { max: 200 });
@@ -611,14 +611,14 @@ function register(router) {
 
     let result;
     try {
-      result = transaction(ctx.db, () => {
-        const activity = ctx.db.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+      result = await transactionAsync(ctx.db, async (tx) => {
+        const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
         if (!activity) throw errors.notFound('活动不存在');
         if (activity.status === 'draft') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动尚未发布');
         if (activity.status === 'offline') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动已下架');
         if (activity.status !== 'published') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动不可报名');
 
-        const user = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(userId);
+        const user = await tx.prepare('SELECT * FROM c_user WHERE id = ?').get(userId);
         if (!user || user.status !== 'active') {
           throw errors.business(CODES.USER_DISABLED, '账号已被禁用，无法报名');
         }
@@ -635,7 +635,7 @@ function register(router) {
           throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束');
         }
 
-        const existing = ctx.db
+        const existing = await tx
           .prepare("SELECT * FROM signup WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'")
           .get(id, userId);
         if (existing) {
@@ -645,9 +645,9 @@ function register(router) {
           });
         }
 
-        const confirmed = ctx.db
+        const confirmed = (await tx
           .prepare("SELECT COUNT(*) AS c FROM signup WHERE activity_id = ? AND status = 'confirmed'")
-          .get(id).c;
+          .get(id)).c;
         if (confirmed >= activity.quota) {
           throw errors.business(CODES.QUOTA_FULL, '该活动名额已满');
         }
@@ -656,22 +656,22 @@ function register(router) {
         let signup;
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
-            const info = ctx.db
+            const info = await tx
               .prepare(
                 `INSERT INTO signup(signup_no, activity_id, user_id, phone, remark, status, created_at)
                  VALUES (?, ?, ?, ?, ?, 'confirmed', ?)`,
               )
               .run(signupNumber(id), id, userId, user.phone, remark, nowIsoValue);
-            signup = ctx.db.prepare('SELECT * FROM signup WHERE id = ?').get(Number(info.lastInsertRowid));
+            signup = await tx.prepare('SELECT * FROM signup WHERE id = ?').get(Number(info.lastInsertRowid));
             break;
           } catch (error) {
-            if (!/UNIQUE constraint failed/i.test(error.message)) throw error;
+            if (!/UNIQUE constraint failed|Duplicate entry/i.test(error.message)) throw error;
             if (attempt === 2) {
               throw errors.business(CODES.ALREADY_SIGNED_UP, '报名记录冲突，请刷新后查看');
             }
           }
         }
-        const fresh = ctx.db
+        const fresh = await tx
           .prepare(
             `SELECT a.*,
                     (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count
@@ -679,13 +679,13 @@ function register(router) {
           )
           .get(id);
         // 报名与成功事件一起提交，任一步失败都不计为转化。
-        recordEvent(ctx, {
+        await recordEvent(ctx, {
           module: 'activity', action: 'signup_success', page: 'activity_detail', targetId: id,
-        }, { sessionId: body.sessionId, channel: body.channel }, `evt_signup_${signup.id}`);
+        }, { sessionId: body.sessionId, channel: body.channel }, `evt_signup_${signup.id}`, tx);
         return { signup, activity: fresh };
       });
     } catch (error) {
-      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      if (error instanceof Error && /UNIQUE constraint failed|Duplicate entry/i.test(error.message)) {
         throw errors.business(CODES.ALREADY_SIGNED_UP, '你已经报名过该活动');
       }
       throw error;
@@ -724,25 +724,25 @@ function register(router) {
     );
   });
 
-  router.delete('/api/activities/:id/signup', requireUser, (ctx) => {
+  router.delete('/api/activities/:id/signup', requireUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const result = transaction(ctx.db, () => {
-      const activity = ctx.db.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+    const result = await transactionAsync(ctx.db, async (tx) => {
+      const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
       if (!activity) throw errors.notFound('活动不存在');
       if (Date.now() > Date.parse(activity.end_at)) {
         throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束，无法取消报名');
       }
-      const signup = ctx.db
+      const signup = await tx
         .prepare("SELECT * FROM signup WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'")
         .get(id, ctx.user.id);
       if (!signup) throw errors.notFound('未找到有效报名记录');
       const now = nowIso();
-      ctx.db
+      await tx
         .prepare("UPDATE signup SET status = 'cancelled', cancelled_at = ? WHERE id = ?")
         .run(now, signup.id);
-      const confirmed = ctx.db
+      const confirmed = (await tx
         .prepare("SELECT COUNT(*) AS c FROM signup WHERE activity_id = ? AND status = 'confirmed'")
-        .get(id).c;
+        .get(id)).c;
       return { signup, now, confirmed, activity };
     });
     audit(ctx, 'activity.cancel_signup', {

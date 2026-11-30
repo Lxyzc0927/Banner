@@ -213,7 +213,7 @@ describe('基础与后台账号', () => {
       SEED_ADMIN_PASSWORD: 'test-rotated-admin-password',
       SEED_OPERATOR_PASSWORD: 'test-rotated-operator-password',
     };
-    const start = (jwtSecret) => spawnSync(process.execPath, [require.resolve('../src/server')], {
+    const start = (jwtSecret) => spawnSync(process.execPath, ['--experimental-sqlite', require.resolve('../src/server')], {
       env: { ...env, JWT_SECRET: jwtSecret }, encoding: 'utf8', timeout: 5000,
     });
     try {
@@ -243,7 +243,7 @@ describe('基础与后台账号', () => {
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const adminPassword = 'test-custom-admin-password';
     const operatorPassword = 'test-custom-operator-password';
-    const result = spawnSync(process.execPath, [require.resolve('../src/scripts/seed')], {
+    const result = spawnSync(process.execPath, ['--experimental-sqlite', require.resolve('../src/scripts/seed')], {
       env: { ...process.env, DB_PATH: path.join(dir, 'seed.db'), SEED_ADMIN_USERNAME: 'seed-admin',
         SEED_OPERATOR_USERNAME: 'seed-operator', SEED_ADMIN_PASSWORD: adminPassword,
         SEED_OPERATOR_PASSWORD: operatorPassword },

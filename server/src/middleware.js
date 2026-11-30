@@ -39,7 +39,7 @@ function readTokenPayload(ctx, expectedType) {
 }
 
 /** 可选登录：C 端列表/详情用来回显“已报名/已收藏”等状态。 */
-function optionalUser(ctx, next) {
+async function optionalUser(ctx, next) {
   let payload;
   try {
     payload = readTokenPayload(ctx, 'user');
@@ -47,16 +47,16 @@ function optionalUser(ctx, next) {
     return next();
   }
   if (!payload) return next();
-  const row = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(payload.sub);
+  const row = await ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(payload.sub);
   if (!row || row.status !== 'active') return next();
   ctx.user = row;
   return next();
 }
 
-function requireUser(ctx, next) {
+async function requireUser(ctx, next) {
   const payload = readTokenPayload(ctx, 'user');
   if (!payload) throw errors.unauthorized('请先登录');
-  const row = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(payload.sub);
+  const row = await ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(payload.sub);
   if (!row) throw errors.unauthorized('用户不存在，请重新登录');
   if (row.status === 'disabled') {
     throw errors.business(CODES.USER_DISABLED, '账号已被禁用，请联系管理员', {
@@ -68,10 +68,10 @@ function requireUser(ctx, next) {
 }
 
 function requireAdmin(permission = null) {
-  return (ctx, next) => {
+  return async (ctx, next) => {
     const payload = readTokenPayload(ctx, 'admin');
     if (!payload) throw errors.unauthorized('请先登录后台');
-    const row = ctx.db.prepare('SELECT * FROM admin_user WHERE id = ?').get(payload.sub);
+    const row = await ctx.db.prepare('SELECT * FROM admin_user WHERE id = ?').get(payload.sub);
     if (!row) throw errors.unauthorized('后台账号不存在');
     if (row.status !== 'active') throw errors.forbidden('后台账号已被禁用');
     if (permission && !hasPermission(row.role, permission)) {

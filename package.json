@@ -10,9 +10,12 @@
     "seed": "node server/src/scripts/seed.js",
     "mock": "node server/src/scripts/generate-mock.js",
     "report": "node server/src/scripts/report.js",
-    "test": "node --test server/tests/api.test.js"
+    "test": "node --experimental-sqlite --test server/tests/api.test.js"
   },
   "engines": {
     "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "mysql2": "^3.25.0"
   }
 }

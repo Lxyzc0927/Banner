@@ -43,8 +43,8 @@ function validateBindConfig({
   return { loopback, errors, warnings };
 }
 
-function hasDefaultAdminPassword(db) {
-  const admins = db.prepare("SELECT password_hash FROM admin_user WHERE status = 'active'").iterate();
+async function hasDefaultAdminPassword(db) {
+  const admins = await db.prepare("SELECT password_hash FROM admin_user WHERE status = 'active'").all();
   for (const { password_hash: hash } of admins) {
     if (verifyPassword(DEFAULT_ADMIN_PASSWORD, hash) || verifyPassword(DEFAULT_OPERATOR_PASSWORD, hash)) return true;
   }

@@ -4,7 +4,7 @@ const { errors } = require('../../errors');
 const { optionalUser, requireAdmin, requireUser } = require('../../middleware');
 const { asObject, enumValue, integer, number, pagination, string } = require('../../validate');
 const { nowIso } = require('../../time');
-const { transaction } = require('../../db');
+const { transactionAsync } = require('../../db');
 
 const SPEC_FIELDS = ['power', 'torque', 'weight', 'seatHeight', 'tank'];
 const LINK_TYPES = ['none', 'bike', 'activity'];
@@ -110,7 +110,7 @@ function saveBanner(ctx, id) {
   ctx.ok({ id: Number(result.lastInsertRowid) });
 }
 
-function saveBike(ctx, id) {
+async function saveBike(ctx, id) {
   const existing = id ? find(ctx.db, 'bike', id) : {};
   const body = asObject(ctx.body);
   const name = text(body.name === undefined ? existing.name : body.name, 'name');
@@ -132,21 +132,23 @@ function saveBike(ctx, id) {
   });
   const { status, sort } = commonFields(body, existing);
   const values = [name, category, cc, tier, tags, price, JSON.stringify(specs), intro, cover, status, sort];
-  const savedId = transaction(ctx.db, () => {
+  const savedId = await transactionAsync(ctx.db, async (tx) => {
     let bikeId = id;
     if (bikeId) {
-      ctx.db.prepare('UPDATE bike SET name=?, category=?, cc=?, tier=?, tags=?, price=?, specs=?, intro=?, cover=?, status=?, sort=? WHERE id=?')
+      await tx.prepare('UPDATE bike SET name=?, category=?, cc=?, tier=?, tags=?, price=?, specs=?, intro=?, cover=?, status=?, sort=? WHERE id=?')
         .run(...values, bikeId);
     } else {
-      const result = ctx.db.prepare('INSERT INTO bike (name, category, cc, tier, tags, price, specs, intro, cover, status, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      const result = await tx.prepare('INSERT INTO bike (name, category, cc, tier, tags, price, specs, intro, cover, status, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(...values, nowIso());
       bikeId = Number(result.lastInsertRowid);
     }
     if (images) {
-      ctx.db.prepare('DELETE FROM bike_image WHERE bike_id = ?').run(bikeId);
-      const insert = ctx.db.prepare('INSERT INTO bike_image (bike_id, url, sort, created_at) VALUES (?, ?, ?, ?)');
+      await tx.prepare('DELETE FROM bike_image WHERE bike_id = ?').run(bikeId);
+      const insert = tx.prepare('INSERT INTO bike_image (bike_id, url, sort, created_at) VALUES (?, ?, ?, ?)');
       const now = nowIso();
-      images.forEach((url, index) => insert.run(bikeId, url, index, now));
+      for (const [index, url] of images.entries()) {
+        await insert.run(bikeId, url, index, now);
+      }
     }
     return bikeId;
   });
@@ -216,8 +218,8 @@ function register(router) {
     const { filters, args, order } = bikeFilters(ctx, false);
     pageRows(ctx, 'bike', filters, args, order, (row) => ({ ...bikeView(row), status: row.status, sort: row.sort }));
   });
-  router.post('/api/admin/bikes', admin, (ctx) => saveBike(ctx));
-  router.put('/api/admin/bikes/:id', admin, (ctx) => saveBike(ctx, idValue(ctx.params.id)));
+  router.post('/api/admin/bikes', admin, async (ctx) => saveBike(ctx));
+  router.put('/api/admin/bikes/:id', admin, async (ctx) => saveBike(ctx, idValue(ctx.params.id)));
   router.delete('/api/admin/bikes/:id', admin, (ctx) => remove(ctx, 'bike'));
 }
 

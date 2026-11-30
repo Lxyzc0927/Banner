@@ -7,7 +7,7 @@ const { publicUser, publicAdmin, requireUser, requireAdmin } = require('../../mi
 const { code2Session, getPhoneNumber } = require('../../wechat');
 const { asObject, string, phone: parsePhone } = require('../../validate');
 const { nowIso } = require('../../time');
-const { transaction } = require('../../db');
+const { transactionAsync } = require('../../db');
 const { audit } = require('../../audit');
 
 function bindPhone(db, userId, phone) {
@@ -34,13 +34,13 @@ function register(router) {
       phoneInfo = await getPhoneNumber({ code: phoneCode, phone: directPhone });
     }
 
-    const result = transaction(ctx.db, () => {
-      let user = ctx.db.prepare('SELECT * FROM c_user WHERE openid = ?').get(session.openid);
+    const result = await transactionAsync(ctx.db, async (tx) => {
+      let user = await tx.prepare('SELECT * FROM c_user WHERE openid = ?').get(session.openid);
       let isNew = false;
       const now = nowIso();
       if (!user) {
         isNew = true;
-        const info = ctx.db
+        const info = await tx
           .prepare(
             `INSERT INTO c_user(openid, unionid, nickname, avatar_url, status, last_login_at, created_at, updated_at)
              VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`,
@@ -54,14 +54,14 @@ function register(router) {
             now,
             now,
           );
-        user = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(Number(info.lastInsertRowid));
+        user = await tx.prepare('SELECT * FROM c_user WHERE id = ?').get(Number(info.lastInsertRowid));
       } else {
         if (user.status === 'disabled') {
           throw errors.business(CODES.USER_DISABLED, '账号已被禁用，请联系管理员', {
             reason: user.disabled_reason || null,
           });
         }
-        ctx.db
+        await tx
           .prepare(
             `UPDATE c_user SET
                nickname = COALESCE(?, nickname),
@@ -75,7 +75,7 @@ function register(router) {
 
       if (phoneInfo) bindPhone(ctx.db, user.id, phoneInfo.phone);
 
-      user = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(user.id);
+      user = await tx.prepare('SELECT * FROM c_user WHERE id = ?').get(user.id);
       return { user, isNew };
     });
 
