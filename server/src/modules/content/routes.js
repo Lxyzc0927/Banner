@@ -168,7 +168,7 @@ function hotBikes(db, limit) {
 }
 
 function register(router) {
-  const admin = requireAdmin();
+  const admin = requireAdmin('content:manage');
   router.get('/api/home', (ctx) => ctx.ok({
     banners: banners(ctx.db),
     news: ctx.db.prepare('SELECT id, title, summary, date FROM news WHERE status = 1 ORDER BY sort, id').all(),
