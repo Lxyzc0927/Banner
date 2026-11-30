@@ -248,14 +248,35 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "id": 1,
-  "username": "superadmin",
-  "displayName": "超级管理员",
-  "role": "super_admin",
-  "roleLabel": "超级管理员",
+  "id": 3,
+  "username": "dashboard_only",
+  "displayName": "数据看板账号",
+  "role": "operator",
+  "roleLabel": "数据看板",
   "status": "active",
+  "permissions": ["analytics:read"],
+  "permissionPreset": "dashboard",
   "lastLoginAt": "2026-11-25T07:13:12.000Z",
   "createdAt": "2026-11-25T07:12:34.000Z"
+}
+```
+
+`permissionPreset`：`dashboard` / `activity_user` / `operator` / `custom` / `all`（超级管理员）。
+列表响应还带 `permissions` 权限目录和 `presets` 预设，供后台渲染复选框。
+
+`GET /api/auth/admin/roles`（需 `admin:read`）返回：
+
+```json
+{
+  "roles": [
+    { "value": "operator", "label": "运营管理员", "permissions": ["analytics:read"] }
+  ],
+  "permissions": [
+    { "key": "analytics:read", "label": "数据看板", "superOnly": false }
+  ],
+  "presets": [
+    { "key": "dashboard", "label": "数据看板", "permissions": ["analytics:read"] }
+  ]
 }
 ```
 
@@ -265,13 +286,22 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "username": "operator2",
-  "password": "Operator2@123",
-  "displayName": "运营二号",
-  "role": "operator"
+  "username": "dashboard_only",
+  "password": "Dashboard@123",
+  "displayName": "数据看板账号",
+  "role": "operator",
+  "permissions": ["analytics:read"]
 }
 ```
 
+- `role=super_admin`：自动拥有全部权限，`permissions` 可省略。
+- `role=operator`：`permissions` 省略表示沿用运营管理员默认权限；传数组表示按数组授权。
+- 常用预设：
+  - 数据看板：`["analytics:read"]`
+  - 活动 / 用户管理：`["activity:read","activity:write","activity:publish","activity:export_masked","user:read","user:write"]`
+  - 运营管理员：上面两类之和
+  - 自定义：任意普通权限组合
+- `admin:read`、`admin:write`、`activity:export`、`analytics:interpret`、`audit:read` 是超管专属，分配给运营账号会返回 403。
 - 用户名 3—40 位，仅字母 / 数字 / `_ . -`。
 - 密码至少 8 位。
 - 重复用户名：`1006`。
@@ -282,9 +312,11 @@ Authorization: Bearer <token>
 `PUT /api/admin/admins/:id`（需 `admin:write`）
 
 ```json
-{ "displayName": "运营二号", "role": "operator", "status": "active" }
+{ "displayName": "运营二号", "role": "operator", "status": "active", "permissions": ["analytics:read"] }
 ```
 
+- 不传 `permissions` 时保留原权限；传数组时整体替换。
+- 改成 `super_admin` 会自动清空自定义权限，恢复全部权限。
 - 不能禁用自己：`1007`。
 - 不能降低自己的角色：`1007`。
 - 不能移除最后一名启用的超级管理员：`1007`。
