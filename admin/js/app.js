@@ -508,7 +508,6 @@ document.querySelectorAll('.sidebar nav a').forEach(a => a.addEventListener('cli
 /* 启动：应用联调配置；真实模式先登录再渲染 */
 async function boot() {
   Bridge.applyConfig();
-  q('#mode-badge').hidden = Bridge.isReal();
   if (Bridge.isReal()) {
     if (typeof Perm === 'undefined' || !Perm.hasSession()) {
       const ok = await Bridge.showLogin();
