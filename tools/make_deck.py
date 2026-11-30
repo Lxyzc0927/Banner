@@ -241,7 +241,7 @@ left_lines = [
     "活动发布、下架、报名、统计、导出",
     "模拟行为数据 + 热度 / 趋势 / 漏斗",
     "AI 解读 + 规则兜底 + 结果落库",
-    "31 个接口测试 + 后台演示控制台",
+    "33 个接口测试 + 后台演示控制台",
 ]
 for i, line in enumerate(left_lines):
     text(s, "✓  " + line, 0.94, 5.12 + i * 0.27, 5.3, 0.24, size=9.5, color=INK2)
@@ -406,7 +406,7 @@ for i, (no, head, body, evidence, color) in enumerate(items):
 
 # 结果条
 rect(s, 0.72, 6.45, 12.0, 0.42, fill=INK, line=None, radius=0.2)
-text(s, "结果：31 个自动化用例全部通过；报名、权限、导出、漏斗、空数据、AI 兜底都有回归。", 0.95, 6.53, 11.6, 0.24, size=9.5, bold=True, color=WHITE)
+text(s, "结果：33 个自动化用例全部通过；报名、权限、导出、漏斗、空数据、AI 兜底都有回归。", 0.95, 6.53, 11.6, 0.24, size=9.5, bold=True, color=WHITE)
 
 # ============ Slide 7 AI 解读 ============
 s = prs.slides.add_slide(prs.slide_layouts[6]); bg(s)
@@ -477,5 +477,6 @@ text(s, "方法无优劣，匹配场景才是关键；把“先这样”记在�
 
 prs.save(OUT)
 print("saved", OUT, "slides", len(prs.slides))
+
 
 
