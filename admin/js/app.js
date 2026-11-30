@@ -36,6 +36,13 @@ function nextId(arr) { return arr.length ? Math.max(...arr.map(x => x.id)) + 1 :
 function nextSort(arr) {
   return arr.length ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(...arr.map(x => x.sort || 0)) + 1) : 1;
 }
+/* 号码牌档位：150/250 白牌、300/400 黄牌、500 红牌（见 DESIGN.md 的 Plate Ladder Rule） */
+function plateTier(cc) {
+  const n = Number(cc);
+  if (n >= 500) return 'plate-red';
+  if (n >= 300) return 'plate-yellow';
+  return '';
+}
 function clearErrors() { document.querySelectorAll('.err').forEach(e => { e.textContent = ''; }); }
 function clampPage(total) {
   const pages = Math.max(1, Math.ceil(total / state.pageSize));
@@ -74,7 +81,8 @@ function refreshList() {
 
 function tableHTML(headers, rows) {
   const clear = state.keyword ? `<div><button onclick="clearFilter()">清除筛选</button></div>` : '';
-  return `<div class="card"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+  const ths = headers.map(h => typeof h === 'string' ? `<th>${h}</th>` : `<th class="${h.cls || ''}">${h.label}</th>`);
+  return `<div class="card"><table><thead><tr>${ths.join('')}</tr></thead>
   <tbody>${rows.length ? rows.join('') : `<tr><td colspan="${headers.length}"><div class="empty">暂无数据${clear}</div></td></tr>`}</tbody></table></div>`;
 }
 
@@ -109,14 +117,18 @@ function homeList() {
     .sort((a, b) => a.sort - b.sort || a.id - b.id);   // 先按 sort 升序，同序号按 id 兜底，再分页
   clampPage(list.length);
   const rows = pageSlice(list).map(b => `<tr>
-    <td>${b.id}</td><td>${esc(b.title)}</td>
-    <td>${b.image ? `<img src="${esc(Bridge.isReal() ? imgUrl(b.image) : b.image)}" width="48" height="28" style="object-fit:cover">` : '<span style="color:#aaa">未上传</span>'}</td>
-    <td>${esc(b.link) || '-'}</td><td>${b.sort}</td>
+    <td class="num">${b.id}</td>
+    <td><div class="bike-cell">
+      ${b.image ? `<img class="cell-thumb" src="${esc(Bridge.isReal() ? imgUrl(b.image) : b.image)}" alt="">` : `<span class="cell-thumb cell-thumb-empty" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="m2.5 11 3.4-3.6 2.6 2.6 2-2.2 3 3.2"/><circle cx="10.6" cy="5.6" r="1"/></svg></span>`}
+      <div><strong>${esc(b.title)}</strong><small>${b.image ? '已上传图片' : '未上传图片'}</small></div>
+    </div></td>
+    <td>${b.link ? `<span class="num">${esc(b.link)}</span>` : '<span class="muted-text">—</span>'}</td>
+    <td class="num ta-r">${b.sort}</td>
     <td><span class="tag ${b.status === '上架' ? 'tag-on' : 'tag-off'}">${b.status}</span></td>
-    <td><button class="small" onclick="toggleBanner(${b.id})">${b.status === '上架' ? '下架' : '上架'}</button>
+    <td><div class="row-actions"><button class="small" onclick="toggleBanner(${b.id})">${b.status === '上架' ? '下架' : '上架'}</button>
         <button class="small" onclick="openBannerModal(${b.id})">编辑</button>
-        <button class="small danger" onclick="confirmDelete('banner',${b.id})">删除</button></td></tr>`);
-  return tableHTML(['ID', '标题', '图片', '跳转链接', '排序', '状态', '操作'], rows) + pagerHTML(list.length);
+        <button class="small danger" onclick="confirmDelete('banner',${b.id})">删除</button></div></td></tr>`);
+  return tableHTML(['ID', 'Banner', '跳转链接', { label: '排序', cls: 'ta-r' }, '状态', '操作'], rows) + pagerHTML(list.length);
 }
 function renderHome() {
   paint(searchBar('搜索 Banner 标题…', `<button class="primary" onclick="openBannerModal()">+ 新增 Banner</button>`), homeList());
@@ -136,11 +148,15 @@ function bikeList() {
   const list = DB.bikes.filter(b => !kw || b.name.toLowerCase().includes(kw));
   clampPage(list.length);
   const rows = pageSlice(list).map(b => `<tr>
-    <td>${b.id}</td><td>${esc(b.name)}</td><td>¥${b.price.toLocaleString()}</td><td>${b.cc}cc</td>
+    <td class="num">${b.id}</td>
+    <td><div class="bike-cell"><span class="plate ${plateTier(b.cc)}">${b.cc}</span>
+      <div><strong>${esc(b.name)}</strong><small>${b.category ? esc(b.category) : '未分类'}</small></div>
+    </div></td>
+    <td class="num ta-r">¥${b.price.toLocaleString()}</td>
     <td><span class="tag ${b.status === '上架' ? 'tag-on' : 'tag-off'}">${b.status}</span></td>
-    <td><button class="small" onclick="openBikeModal(${b.id})">编辑</button>
-        <button class="small danger" onclick="confirmDelete('bike',${b.id})">删除</button></td></tr>`);
-  return tableHTML(['ID', '车型名称', '价格(元)', '排量', '状态', '操作'], rows) + pagerHTML(list.length);
+    <td><div class="row-actions"><button class="small" onclick="openBikeModal(${b.id})">编辑</button>
+        <button class="small danger" onclick="confirmDelete('bike',${b.id})">删除</button></div></td></tr>`);
+  return tableHTML(['ID', '车型', { label: '指导价(元)', cls: 'ta-r' }, '状态', '操作'], rows) + pagerHTML(list.length);
 }
 function renderBike() {
   paint(searchBar('搜索车型名称…', `<button class="primary" onclick="openBikeModal()">+ 新增车型</button>`), bikeList());
@@ -168,12 +184,16 @@ function activityList() {
     const act = activityAction(a);
     const op = act
       ? `<button class="small" onclick="toggleActivity(${a.id})">${act.label}</button>`
-      : `<span style="color:#aaa">—</span>`;
-    return `<tr><td>${a.id}</td><td>${esc(a.name)}</td><td>${a.date}</td><td>${a.signup}/${a.quota}</td>
+      : `<span class="muted-text">—</span>`;
+    const datePlate = String(a.date || '').slice(5).replace('-', '.') || '--';
+    return `<tr><td class="num">${a.id}</td>
+      <td><div class="bike-cell"><span class="plate plate-date">${datePlate}</span>
+        <div><strong>${esc(a.name)}</strong><small>${a.date || '未定日期'}</small></div></div></td>
+      <td class="num ta-r">${a.signup}<span class="muted-text"> / ${a.quota} 人</span></td>
       <td><span class="tag ${tagClass}">${a.status}</span></td>
-      <td>${op}<button class="small" onclick="exportSignups(${a.id})">导出名单</button></td></tr>`;
+      <td><div class="row-actions">${op}<button class="small" onclick="exportSignups(${a.id})">导出名单</button></div></td></tr>`;
   });
-  return tableHTML(['ID', '活动名称', '日期', '报名人数/名额', '状态', '操作'], rows) + pagerHTML(list.length);
+  return tableHTML(['ID', '活动', { label: '报名 / 名额', cls: 'ta-r' }, '状态', '操作'], rows) + pagerHTML(list.length);
 }
 function renderActivity() {
   paint(searchBar('搜索活动名称…', `<button class="primary" onclick="toast('活动发布表单：接入 POST /api/activities')">+ 发布活动</button>`), activityList());
@@ -202,14 +222,15 @@ function userList() {
   const list = DB.users.filter(u => !kw || u.name.toLowerCase().includes(kw));
   clampPage(list.length);
   const rows = pageSlice(list).map(u => `<tr>
-    <td>${u.id}</td><td>${esc(u.name)}</td><td>${u.phone}</td>
-    <td><span class="tag ${u.status === '正常' ? 'tag-on' : 'tag-off'}">${u.status}</span></td>
-    <td><button class="small" onclick="toggleUser(${u.id})">${u.status === '正常' ? '禁用' : '启用'}</button></td></tr>`);
-  const adminRows = DB.admins.map(a => `<tr><td>${a.id}</td><td>${esc(a.name)}</td><td>${a.role}</td><td>${a.status}</td>
-    <td><button class="small" onclick="toast('角色配置：接入 PUT /api/admins/${a.id}/role')">改角色</button></td></tr>`).join('');
-  return `<div class="two-col"><div><h3 style="font-size:13px;color:#666;margin-bottom:8px">后台账号（角色权限，至少两角色）</h3>
+    <td class="num">${u.id}</td><td>${esc(u.name)}</td><td class="num">${u.phone}</td>
+    <td><span class="tag ${u.status === '正常' ? 'tag-on' : 'tag-red'}">${u.status}</span></td>
+    <td><div class="row-actions"><button class="small" onclick="toggleUser(${u.id})">${u.status === '正常' ? '禁用' : '启用'}</button></div></td></tr>`);
+  const adminRows = DB.admins.map(a => `<tr><td class="num">${a.id}</td><td>${esc(a.name)}</td><td>${a.role}</td>
+    <td><span class="tag ${a.status === '启用' ? 'tag-on' : 'tag-off'}">${a.status}</span></td>
+    <td><div class="row-actions"><button class="small" onclick="toast('角色配置：接入 PUT /api/admins/${a.id}/role')">改角色</button></div></td></tr>`).join('');
+  return `<div class="two-col"><div><h3 class="section-note">后台账号 · 角色权限</h3>
      ${tableHTML(['ID', '账号', '角色', '状态', '操作'], [adminRows])}</div>
-     <div><h3 style="font-size:13px;color:#666;margin-bottom:8px">C 端用户</h3>${tableHTML(['ID', '昵称', '手机号', '状态', '操作'], rows)}${pagerHTML(list.length)}</div></div>`;
+     <div><h3 class="section-note">C 端用户</h3>${tableHTML(['ID', '昵称', '手机号', '状态', '操作'], rows)}${pagerHTML(list.length)}</div></div>`;
 }
 function renderUser() {
   paint(searchBar('搜索 C 端用户…'), userList());
@@ -227,7 +248,11 @@ function renderAnalysis() {
   const heat = DB.analysis.heat.map(x => `<div class="bar-row"><span class="bar-label">${x.name}</span>
     <span class="bar-track"><span class="bar-fill" style="width:${x.value / maxHeat * 100}%"></span></span><span class="bar-value">${x.value}</span></div>`).join('');
   const t = DB.analysis.trend, maxT = Math.max(1, ...t);
-  const pts = t.map((v, i) => `${i / Math.max(1, t.length - 1) * 500},${110 - v / maxT * 100}`).join(' ');
+  const plot = (v, i) => `${(i / Math.max(1, t.length - 1) * 500).toFixed(1)},${(116 - v / maxT * 96).toFixed(1)}`;
+  const pts = t.map(plot).join(' ');
+  const dots = t.map((v, i) => { const [x, y] = plot(v, i).split(','); return `<circle cx="${x}" cy="${y}" r="2.2" fill="#000"/>`; }).join('');
+  const ticks = t.map((v, i) => (i % 3 === 0 || i === t.length - 1)
+    ? `<text class="chart-axis" x="${i / Math.max(1, t.length - 1) * 500}" y="134" text-anchor="${i === 0 ? 'start' : i === t.length - 1 ? 'end' : 'middle'}">${i + 1}</text>` : '').join('');
   const funnelBase = DB.analysis.funnel[0]?.value || 1;
   const funnel = DB.analysis.funnel.map(x => `<div class="funnel-step"><div class="funnel-label"><span>${x.name}</span><span>${x.value}</span></div>
     <div class="funnel-bar" style="width:${x.value / funnelBase * 100}%"></div></div>`).join('');
@@ -235,16 +260,20 @@ function renderAnalysis() {
   const canAi = !real || Perm.canInterpret();
   q('#content').innerHTML = `<div class="charts">
     <div class="chart-card"><h3>模块热度</h3>${heat}</div>
-    <div class="chart-card"><h3>访问趋势</h3><svg viewBox="0 0 500 120" width="100%" height="120">
-      <line x1="0" y1="110" x2="500" y2="110" stroke="#e8e9ec"/><polyline points="${pts}" fill="none" stroke="#185fa5" stroke-width="2"/></svg></div>
+    <div class="chart-card"><h3>访问趋势</h3><svg viewBox="0 0 500 140" width="100%" height="140" role="img" aria-label="访问趋势">
+      <line x1="0" y1="116" x2="500" y2="116" stroke="#d9d9d6"/>
+      <line x1="0" y1="68" x2="500" y2="68" stroke="#f0f0ee"/>
+      <text class="chart-axis" x="0" y="12">${maxT}</text>
+      <text class="chart-axis" x="0" y="112">0</text>
+      <polyline points="${pts}" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${ticks}</svg></div>
     <div class="chart-card"><h3>转化漏斗</h3>${funnel}</div></div>
-    <div class="chart-card" style="margin-top:16px">
+    <div class="chart-card ai-card">
       <h3>AI 智能解读</h3>
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
-        ${real && canAi ? '<input id="ai-question" aria-label="补充问题" maxlength="300" placeholder="补充问题（选填），如：漏斗流失该从哪里优化？" style="flex:1;padding:8px 10px;border:1px solid #e8e9ec;border-radius:8px;font-size:13px">' : ''}
+      <div class="ai-actions">
+        ${real && canAi ? '<input id="ai-question" class="ai-input" aria-label="补充问题" maxlength="300" placeholder="补充问题（选填），如：漏斗流失该从哪里优化？">' : ''}
         ${canAi ? `<button class="primary" id="btn-ai" onclick="doInterpret()">${real ? '生成解读' : '查看示例解读'}</button>` : '<span class="tag tag-off">当前角色无解读权限</span>'}
       </div>
-      <div id="ai-insight-result" role="status" style="font-size:13px;line-height:1.6;color:#888"></div>
+      <div id="ai-insight-result" class="ai-result" role="status">尚未生成解读。点击按钮后，这里会给出关键发现与优化建议。</div>
     </div>`;
 }
 
@@ -294,18 +323,18 @@ async function doInterpret() {
 
 function aiInsightHTML(i) {
   const findings = (i.findings || []).map(f =>
-    `<div style="margin:8px 0"><b>${esc(f.title || '')}</b><div style="font-size:12px;color:#666">证据：${esc(f.evidence || '')}</div><div style="font-size:12px;color:#666">含义：${esc(f.implication || '')}</div></div>`).join('');
+    `<div class="ai-finding"><b>${esc(f.title || '')}</b><small>证据：${esc(f.evidence || '')}</small><small>含义：${esc(f.implication || '')}</small></div>`).join('');
   const recs = (i.recommendations || []).map(r =>
-    `<div style="margin:6px 0"><span class="tag ${r.priority === 'P0' ? 'tag-off' : 'tag-warn'}">${esc(r.priority || '')}</span> ${esc(r.action || '')} <span style="color:#888">（${esc(r.owner || '')} · ${esc(r.expectedImpact || '')}）</span></div>`).join('');
+    `<div class="ai-rec"><span class="tag ${r.priority === 'P0' ? 'tag-red' : 'tag-warn'}">${esc(r.priority || '')}</span><span>${esc(r.action || '')}</span><span class="muted-text">${esc(r.owner || '')} · ${esc(r.expectedImpact || '')}</span></div>`).join('');
   const risks = (i.risks || []).map(r => `<li>${esc(r)}</li>`).join('');
-  return `<div style="color:#333">
-    <div style="font-size:15px;font-weight:500;margin:4px 0 8px">${esc(i.headline || '')}</div>
-    <div style="font-size:13px;line-height:1.7">${esc(i.summary || '')}</div>
-    <hr style="border:0;border-top:1px solid #e8e9ec;margin:12px 0">
-    <div style="font-weight:500">关键发现</div>${findings}
-    <div style="font-weight:500;margin-top:10px">优化建议</div>${recs}
-    ${risks ? `<div style="font-weight:500;margin-top:10px">风险提示</div><ul style="font-size:12px;color:#666">${risks}</ul>` : ''}
-    <div style="font-size:11px;color:#999;margin-top:8px">来源：${esc(i.source || '-')} · 模型：${esc(i.model || '-')} · 置信度：${esc(i.confidence || '-')}</div>
+  return `<div class="ai-result">
+    <div class="ai-headline">${esc(i.headline || '')}</div>
+    <p class="ai-summary">${esc(i.summary || '')}</p>
+    <div class="ai-rule"></div>
+    <div class="ai-sub">关键发现</div>${findings}
+    <div class="ai-sub">优化建议</div>${recs}
+    ${risks ? `<div class="ai-sub">风险提示</div><ul class="ai-risks">${risks}</ul>` : ''}
+    <div class="ai-meta">来源：${esc(i.source || '-')} · 模型：${esc(i.model || '-')} · 置信度：${esc(i.confidence || '-')}</div>
   </div>`;
 }
 
