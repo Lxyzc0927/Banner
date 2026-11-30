@@ -226,11 +226,81 @@ function renderAnalysis() {
   const t = DB.analysis.trend, maxT = Math.max(...t), pts = t.map((v, i) => `${i / (t.length - 1) * 500},${110 - v / maxT * 100}`).join(' ');
   const funnel = DB.analysis.funnel.map(x => `<div class="funnel-step"><div class="funnel-label"><span>${x.name}</span><span>${x.value}</span></div>
     <div class="funnel-bar" style="width:${x.value / DB.analysis.funnel[0].value * 100}%"></div></div>`).join('');
+  const canAi = Bridge.isReal() ? (typeof Perm !== 'undefined' && Perm.canInterpret()) : true;
   q('#content').innerHTML = `<div class="charts">
     <div class="chart-card"><h3>模块热度</h3>${heat}</div>
     <div class="chart-card"><h3>访问趋势（近 12 期）</h3><svg viewBox="0 0 500 120" width="100%" height="120">
       <line x1="0" y1="110" x2="500" y2="110" stroke="#e8e9ec"/><polyline points="${pts}" fill="none" stroke="#185fa5" stroke-width="2"/></svg></div>
-    <div class="chart-card"><h3>转化漏斗</h3>${funnel}</div></div>`;
+    <div class="chart-card"><h3>转化漏斗</h3>${funnel}</div></div>
+    <div class="chart-card" style="margin-top:16px">
+      <h3>AI 智能解读</h3>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <input id="ai-question" placeholder="补充问题（选填），如：漏斗流失该从哪里优化？" style="flex:1;padding:8px 10px;border:1px solid #e8e9ec;border-radius:8px;font-size:13px">
+        ${canAi ? '<button class="primary" id="btn-ai" onclick="doInterpret()">AI 智能解读</button>' : '<span class="tag tag-off">当前角色无解读权限</span>'}
+      </div>
+      <div id="ai-insight-result" style="font-size:13px;line-height:1.6;color:#888">点击按钮，基于当前数据生成增长解读。</div>
+    </div>`;
+}
+
+/* AI 智能解读：真实模式调后端 /analytics/interpret；演示模式给样例；operator 无权限时提示 */
+async function doInterpret() {
+  const box = q('#ai-insight-result');
+  const btn = q('#btn-ai');
+  if (!box) return;
+  const question = (q('#ai-question') && q('#ai-question').value || '').trim();
+
+  if (Bridge.isReal() && typeof Perm !== 'undefined' && !Perm.canInterpret()) {
+    box.innerHTML = '<span style="color:#a32d2d">当前账号（运营管理员）没有 AI 解读权限，请用 superadmin 登录。</span>';
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '解读中…'; }
+  box.innerHTML = '<span style="color:#888">AI 正在分析数据，请稍候…</span>';
+
+  let insight;
+  if (Bridge.isReal()) {
+    try {
+      insight = await Api.analytics.interpret({ question });
+    } catch (e) {
+      box.innerHTML = '<span style="color:#a32d2d">解读失败：' + esc((e && e.message) || e) + '</span>';
+      if (btn) { btn.disabled = false; btn.textContent = 'AI 智能解读'; }
+      return;
+    }
+  } else {
+    insight = {
+      headline: '访客 345 人，报名转化率 37.97%',
+      summary: '近 30 天共产生 5541 次浏览、345 位访客、1808 个会话，报名成功 131 人，报名/访客转化率 37.97%。漏斗最大流失发生在「查看活动详情 → 点击报名」，流失率 54.89%，漏斗总转化率 7.25%。',
+      findings: [
+        { title: '首页是当前流量入口', evidence: 'PV 占比 32.63%', implication: '首屏内容直接影响活动曝光' },
+        { title: '漏斗卡在报名环节', evidence: '流失率 54.89%', implication: '优先排查授权与名额提示' }
+      ],
+      recommendations: [
+        { priority: 'P0', action: '排查报名按钮可见性与手机号授权成功率', owner: '产品', expectedImpact: '预计提升约 1.6 个百分点' }
+      ],
+      risks: ['数据为模拟访问数据，结论需真实埋点复核'],
+      confidence: 'medium', source: 'demo', model: 'demo-sample'
+    };
+  }
+
+  if (!insight) { box.innerHTML = '<span style="color:#a32d2d">接口未返回解读结果，请稍后重试。</span>'; }
+  else { box.innerHTML = aiInsightHTML(insight); }
+  if (btn) { btn.disabled = false; btn.textContent = 'AI 智能解读'; }
+}
+
+function aiInsightHTML(i) {
+  const findings = (i.findings || []).map(f =>
+    `<div style="margin:8px 0"><b>${esc(f.title || '')}</b><div style="font-size:12px;color:#666">证据：${esc(f.evidence || '')}</div><div style="font-size:12px;color:#666">含义：${esc(f.implication || '')}</div></div>`).join('');
+  const recs = (i.recommendations || []).map(r =>
+    `<div style="margin:6px 0"><span class="tag ${r.priority === 'P0' ? 'tag-off' : 'tag-warn'}">${esc(r.priority || '')}</span> ${esc(r.action || '')} <span style="color:#888">（${esc(r.owner || '')} · ${esc(r.expectedImpact || '')}）</span></div>`).join('');
+  const risks = (i.risks || []).map(r => `<li>${esc(r)}</li>`).join('');
+  return `<div style="color:#333">
+    <div style="font-size:15px;font-weight:500;margin:4px 0 8px">${esc(i.headline || '')}</div>
+    <div style="font-size:13px;line-height:1.7">${esc(i.summary || '')}</div>
+    <hr style="border:0;border-top:1px solid #e8e9ec;margin:12px 0">
+    <div style="font-weight:500">关键发现</div>${findings}
+    <div style="font-weight:500;margin-top:10px">优化建议</div>${recs}
+    ${risks ? `<div style="font-weight:500;margin-top:10px">风险提示</div><ul style="font-size:12px;color:#666">${risks}</ul>` : ''}
+    <div style="font-size:11px;color:#999;margin-top:8px">来源：${esc(i.source || '-')} · 模型：${esc(i.model || '-')} · 置信度：${esc(i.confidence || '-')}</div>
+  </div>`;
 }
 
 /* 弹窗表单：校验 + 二次确认 */
