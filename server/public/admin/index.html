@@ -8,20 +8,6 @@
 </head>
 <body>
   <div id="login-view" class="login-shell">
-    <section class="login-brand">
-      <div class="brand-mark">
-        <span class="brand-kicker">MOTORRAD · OPERATIONS</span>
-        <h1>骑行运营台</h1>
-        <p>活动发布、报名管理、用户运营与行为分析，一套后台完成。</p>
-      </div>
-      <div class="login-features">
-        <div><strong>01</strong><span>活动发布与下架，名额实时校验</span></div>
-        <div><strong>02</strong><span>报名防重、名单统计与 CSV 导出</span></div>
-        <div><strong>03</strong><span>模块热度、访问趋势与转化漏斗</span></div>
-        <div><strong>04</strong><span>大模型生成分析解读，无 Key 自动兜底</span></div>
-      </div>
-      <div class="login-foot">生产实习 · 登录 / 用户 / 活动 / 分析模块</div>
-    </section>
     <section class="login-panel">
       <div class="login-card">
         <h2>后台登录</h2>
@@ -29,7 +15,7 @@
         <form id="login-form" autocomplete="on">
           <label class="field">
             <span>用户名</span>
-            <input id="login-username" name="username" type="text" required autocomplete="username" placeholder="superadmin" />
+            <input id="login-username" name="username" type="text" required autocomplete="username" placeholder="请输入用户名" />
           </label>
           <label class="field">
             <span>密码</span>
@@ -38,11 +24,6 @@
           <p id="login-error" class="form-error hidden" role="alert"></p>
           <button id="login-submit" class="btn btn-primary btn-block" type="submit">进入运营台</button>
         </form>
-        <div class="demo-accounts">
-          <span>演示账号</span>
-          <code>superadmin / Admin@123456</code>
-          <code>operator / Operator@123</code>
-        </div>
       </div>
     </section>
   </div>

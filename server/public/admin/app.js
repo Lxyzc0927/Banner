@@ -173,9 +173,9 @@
   function showLogin() {
     $('#app-view').classList.add('hidden');
     $('#login-view').classList.remove('hidden');
-    $('#login-username').value = 'superadmin';
+    $('#login-username').value = '';
     $('#login-password').value = '';
-    setTimeout(() => $('#login-password')?.focus(), 50);
+    setTimeout(() => $('#login-username')?.focus(), 50);
   }
 
   function showApp() {
