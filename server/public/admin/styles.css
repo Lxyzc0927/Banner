@@ -41,8 +41,9 @@ h1, h2, h3, h4, p { margin: 0; }
 .login-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(380px, 46%) 1fr;
-  background: #0b0f17;
+  grid-template-columns: 1fr;
+  place-items: center;
+  background: var(--bg);
 }
 .login-brand {
   position: relative;
@@ -100,6 +101,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .login-panel {
   display: grid;
   place-items: center;
+  width: 100%;
+  min-height: 100vh;
   padding: 40px;
   background:
     radial-gradient(600px 300px at 80% 10%, rgba(217, 45, 32, 0.06), transparent 60%),
