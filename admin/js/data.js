@@ -28,8 +28,8 @@ const DB = {
     { id: 2, activity: '秋季骑行拉力赛', name: '李四', phone: '138****0002', status: '已报名' }
   ],
   admins: [
-    { id: 1, name: 'admin', role: '超级管理员', status: '启用' },
-    { id: 2, name: 'editor01', role: '内容编辑', status: '启用' }
+    { id: 1, username: 'admin', name: 'admin', displayName: '系统管理员', role: 'super_admin', rawRole: 'super_admin', permissions: [], status: '启用', rawStatus: 'active' },
+    { id: 2, username: 'content01', name: '内容管理员', displayName: '内容管理员', role: 'operator', rawRole: 'operator', permissions: ['content:manage'], status: '启用', rawStatus: 'active' }
   ],
   users: Array.from({ length: 12 }, (_, i) => ({
     id: i + 1,

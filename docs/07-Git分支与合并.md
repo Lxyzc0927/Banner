@@ -22,7 +22,7 @@ main
 ├── feat/auth-users      登录 / 手机号 / 后台账号 / C 端用户
 ├── feat/activities      活动发布 / 报名 / 统计 / 导出
 ├── feat/analytics       模拟数据 / 热度 / 趋势 / 漏斗 / AI
-└── feat/admin-ui        后台演示控制台
+└── feat/admin-ui        统一管理后台页面
 ```
 
 下面命令里的 `<你的分支>` 替换成实际分支名，例如 `feat/activities`。
@@ -115,7 +115,7 @@ server/src/modules/analytics/
 server/src/scripts/generate-mock.js
 server/src/scripts/report.js
 reports/
-server/public/admin/
+admin/js/modules/{auth,users,admins}.js
 docs/05-分析口径.md
 docs/06-AI解读.md
 server/tests/api.test.js（分析用例）

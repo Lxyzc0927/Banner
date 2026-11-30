@@ -118,19 +118,6 @@ const Bridge = (function () {
       jobs.push(Api.bikes.list({ page: 1, pageSize: 200 }).then(d => {
         DB.bikes = (d.list || []).map(Adapt.bike);
       }));
-    } else if (page === 'activity') {
-      jobs.push(Api.activities.list({ page: 1, pageSize: 200 }).then(d => {
-        DB.activities = (d.list || []).map(Adapt.activity);
-      }));
-    } else if (page === 'user') {
-      jobs.push(
-        Api.users.list({ page: 1, pageSize: 200 }).then(d => {
-          DB.users = (d.list || []).map(Adapt.user);
-        }),
-        Api.users.admins({ page: 1, pageSize: 200 }).then(d => {
-          DB.admins = (d.list || []).map(Adapt.admin);
-        }).catch(() => {})   // 管理员列表失败保留演示值
-      );
     } else if (page === 'analysis') {
       jobs.push(
         Api.analytics.moduleHot({}).then(d => {
