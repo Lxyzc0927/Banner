@@ -353,6 +353,36 @@ const Api = {
     return data;   // { token, admin: { id, username, displayName, role, permissions, ... } }
   },
 
+  async loginWithToken(rawToken) {
+    const token = String(rawToken || '').trim();
+    if (!token) throw new Error('请粘贴 JWT 访问令牌');
+    if (!isTrustedApiBase(API_CONFIG.baseURL)) throw new Error('后端地址不在允许范围，已阻止令牌验证');
+    const attempt = Token.newLoginAttempt();
+    const exitVersion = Token.logoutVersion();
+    let response;
+    try {
+      response = await fetch(API_CONFIG.baseURL + API.me, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout ? AbortSignal.timeout(API_CONFIG.timeout) : undefined,
+      });
+    } catch {
+      throw new Error('无法连接后端，请检查服务地址和网络');
+    }
+    let payload;
+    try { payload = await response.json(); }
+    catch { throw new Error('后端返回格式异常'); }
+    if (!response.ok || payload.code !== API_CONFIG.successCode) {
+      throw new Error(payload.message || 'JWT 无效、已过期或权限不足');
+    }
+    if (attempt !== Token.loginAttempt() || exitVersion !== Token.logoutVersion()) {
+      throw new Error('登录操作已失效，请重试');
+    }
+    const admin = payload.data?.admin || {};
+    Token.bump();
+    Token.setSession(token, admin.role, exitVersion, admin.permissions);
+    return { token, admin };
+  },
+
   // 退出登录：换新共享尝试标识使所有标签页的在途登录失效，递增退出版本使旧会话记录失效，
   // 递增会话版本使在途请求失效，再清理 token/角色
   async logout() {
@@ -425,6 +455,7 @@ const Api = {
     list:   q => request(API.users, { query: q, silent: true }),
     detail: id => request(API.user(id), { silent: true }),                 // -> {user, signups}
     signups:(id, q) => request(API.userSignups(id), { query: q, silent: true }),
+    favorites:(id, q) => request(`/api/admin/users/${id}/favorites`, { query: q, silent: true }),
     // 状态为字符串枚举 active / disabled；禁用时必传 reason
     toggle: (id, status, reason) => {
       const body = { status };

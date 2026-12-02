@@ -46,6 +46,9 @@ const SUPER_ONLY_PERMISSIONS = new Set([
 ]);
 
 const DASHBOARD_PERMISSIONS = ['analytics:read'];
+const CONTENT_PERMISSIONS = ['content:manage'];
+const ACTIVITY_PERMISSIONS = ['activity:read', 'activity:write', 'activity:publish', 'activity:export_masked'];
+const USER_PERMISSIONS = ['user:read', 'user:write'];
 const ACTIVITY_USER_PERMISSIONS = [
   'activity:read',
   'activity:write',
@@ -67,6 +70,30 @@ const ROLE_LABELS = {
 };
 
 const PERMISSION_PRESETS = [
+  {
+    key: 'content',
+    label: '内容管理员',
+    description: '仅管理首页内容、Banner 和车型',
+    permissions: CONTENT_PERMISSIONS,
+  },
+  {
+    key: 'activity',
+    label: '活动管理员',
+    description: '管理活动、发布状态与脱敏名单',
+    permissions: ACTIVITY_PERMISSIONS,
+  },
+  {
+    key: 'users',
+    label: '用户管理员',
+    description: '仅查询、查看记录及维护 C 端用户状态',
+    permissions: USER_PERMISSIONS,
+  },
+  {
+    key: 'analytics',
+    label: '数据管理员',
+    description: '只看访问趋势、模块热度和转化漏斗',
+    permissions: DASHBOARD_PERMISSIONS,
+  },
   {
     key: 'dashboard',
     label: '数据看板',
@@ -136,6 +163,8 @@ function roleLabelFor(admin) {
   if (samePermissionSet(permissions, DASHBOARD_PERMISSIONS)) return '数据看板';
   if (samePermissionSet(permissions, ACTIVITY_USER_PERMISSIONS)) return '活动 / 用户管理员';
   if (samePermissionSet(permissions, OPERATOR_PERMISSIONS)) return ROLE_LABELS.operator;
+  const preset = PERMISSION_PRESETS.find((item) => item.key !== 'custom' && samePermissionSet(permissions, item.permissions));
+  if (preset) return preset.label;
   return '自定义权限';
 }
 

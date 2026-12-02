@@ -205,6 +205,27 @@ function register(router) {
     });
   });
 
+  router.get('/api/admin/users/:id/favorites', requireAdmin('user:read'), (ctx) => {
+    const id = integer(ctx.params.id, '用户 id', { required: true, min: 1 });
+    const { page, pageSize, offset } = pagination(ctx.query);
+    const user = ctx.db.prepare('SELECT id FROM c_user WHERE id = ?').get(id);
+    if (!user) throw errors.notFound('用户不存在');
+    const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM favorite WHERE user_id = ?').get(id).count;
+    const rows = ctx.db.prepare(
+      `SELECT b.* FROM bike b JOIN favorite f ON f.bike_id = b.id
+       WHERE f.user_id = ? ORDER BY f.created_at DESC, b.id DESC LIMIT ? OFFSET ?`,
+    ).all(id, pageSize, offset);
+    ctx.ok({ list: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      cc: row.cc,
+      price: row.price,
+      cover: row.cover,
+      tags: JSON.parse(row.tags || '[]'),
+    })), total, page, pageSize });
+  });
+
   // C 端：我的报名；同时兼容小程序现有的 /api/signups/mine
   const mySignupsHandler = (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
