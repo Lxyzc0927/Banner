@@ -1537,3 +1537,124 @@ test('智能解读调用关闭思考模式并保留 JSON 格式', async () => {
     global.fetch = originalFetch;
   }
 });
+
+describe('后台模块占用与操作回退', () => {
+  const contentLease = '/api/admin/edit-leases/content';
+  const operations = '/api/admin/operations';
+  const header = (lease) => ({ 'X-Edit-Lease': lease });
+  const editBanner = (id, title, token, lease) => api(`/api/admin/banners/${id}`, {
+    method: 'PUT', token, body: { title, image: '/admin/assets/cover-gs.svg', sort: 0, linkType: 'none', linkUrl: '' },
+    headers: lease ? header(lease) : {},
+  });
+  const createBanner = async (title) => {
+    const result = await api('/api/admin/banners', {
+      method: 'POST', token: superToken, body: { title, image: '/admin/assets/cover-gs.svg', sort: 0 },
+    });
+    assert.equal(result.status, 201);
+    return result.body.data.id;
+  };
+  const logs = async (module, token = superToken) => (await api(`${operations}?module=${module}`, { token })).body.data.list;
+  const rollback = (id) => api(`${operations}/${id}/rollback`, { method: 'POST', token: superToken });
+
+  test('模块只能由一名成员占用，超级管理员接管后旧表单不能保存或释放新租约', async () => {
+    const id = await createBanner('占用测试');
+    const memberId = insertAdmin('lease-member', randomBytes(16).toString('hex'), 'operator');
+    const member = signToken({ sub: memberId, type: 'admin' }, '1h');
+    const [first, second] = await Promise.all([operatorToken, member].map((token) => api(contentLease, { method: 'POST', token })));
+    const winner = first.status === 200 ? operatorToken : member;
+    const loser = first.status === 200 ? member : operatorToken;
+    const accepted = first.status === 200 ? first : second;
+    const denied = first.status === 200 ? second : first;
+    assert.equal(accepted.status, 200);
+    assert.equal(denied.status, 409);
+    const old = accepted.body.data.token;
+    const visible = (await api(contentLease, { token: loser })).body.data;
+    assert.equal(visible.ownerId, accepted.body.data.ownerId);
+    assert.equal(visible.token, undefined);
+    assert.equal((await editBanner(id, '被占用', loser)).status, 409);
+    assert.equal((await editBanner(id, '同账号其他标签页', winner)).status, 409);
+    assert.equal((await api(contentLease, { method: 'PATCH', token: loser })).status, 403);
+    assert.equal((await api(contentLease, { method: 'PUT', token: winner, headers: header(old) })).status, 200);
+
+    const takeover = await api(contentLease, { method: 'PATCH', token: superToken });
+    assert.equal(takeover.status, 200);
+    const replacement = takeover.body.data.token;
+    assert.notEqual(replacement, old);
+    assert.equal((await api(contentLease, { method: 'DELETE', token: winner, headers: header(old) })).status, 200);
+    assert.equal((await editBanner(id, '旧表单', winner, old)).status, 409);
+    assert.equal((await editBanner(id, '接管后修改', superToken, replacement)).status, 200);
+    assert.equal((await api(contentLease, { method: 'DELETE', token: superToken, headers: header(replacement) })).status, 200);
+    assert.equal((await editBanner(id, '旧表单重试', winner, old)).status, 409);
+    assert.ok((await logs('content')).some((item) => item.action === 'module.takeover'));
+  });
+
+  test('过期占用可重新获取，过期表单无法保存', async () => {
+    const id = await createBanner('过期测试');
+    const lease = (await api(contentLease, { method: 'POST', token: operatorToken })).body.data.token;
+    db.prepare("UPDATE admin_edit_lease SET expires_at = 0 WHERE module_key = 'content'").run();
+    assert.equal((await api(contentLease, { token: operatorToken })).body.data.ownerId, null);
+    assert.equal((await editBanner(id, '过期提交', operatorToken, lease)).status, 409);
+    const next = await api(contentLease, { method: 'POST', token: superToken });
+    assert.equal(next.status, 200);
+    await api(contentLease, { method: 'DELETE', token: superToken, headers: header(next.body.data.token) });
+  });
+
+  test('只有超级管理员可以预览和执行回退，且同一记录仅可执行一次', async () => {
+    const id = await createBanner('回退前');
+    assert.equal((await editBanner(id, '待回退', operatorToken)).status, 200);
+    const entry = (await logs('content')).find((item) => item.targetId === id && item.action === 'banner.update');
+    assert.ok(entry.actorName);
+    assert.ok((await api(`${operations}?actor=${entry.actorId}&module=content`, { token: superToken })).body.data.list.some((item) => item.id === entry.id));
+    assert.equal((await api(operations, { token: operatorToken })).status, 403);
+    assert.equal((await api(`${operations}/${entry.id}`, { token: operatorToken })).status, 403);
+    assert.equal((await api(`${operations}/${entry.id}/rollback`, { method: 'POST', token: operatorToken })).status, 403);
+    const preview = (await api(`${operations}/${entry.id}`, { token: superToken })).body.data;
+    assert.equal(preview.before.row.title, '回退前');
+    assert.equal(preview.after.row.title, '待回退');
+    assert.equal(preview.rollbackReason, null);
+    const results = await Promise.all([rollback(entry.id), rollback(entry.id)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+    assert.equal(db.prepare('SELECT title FROM banner WHERE id = ?').get(id).title, '回退前');
+    assert.ok((await logs('content')).some((item) => item.action === 'operation.rollback' && item.rollbackOf === entry.id));
+  });
+
+  test('较旧的变更和会影响关联数据的回退被阻止', async () => {
+    const id = await createBanner('保护新版本');
+    assert.equal((await editBanner(id, '修改一', operatorToken)).status, 200);
+    const entry = (await logs('content')).find((item) => item.targetId === id && item.action === 'banner.update');
+    assert.equal((await editBanner(id, '修改二', operatorToken)).status, 200);
+    assert.equal((await rollback(entry.id)).status, 409);
+    assert.equal(db.prepare('SELECT title FROM banner WHERE id = ?').get(id).title, '修改二');
+
+    const bike = await api('/api/admin/bikes', { method: 'POST', token: superToken, body: { name: '收藏保护测试车型', category: '跑车', price: 1000 } });
+    assert.equal(bike.status, 201);
+    const bikeId = bike.body.data.id;
+    db.prepare('INSERT INTO favorite(user_id, bike_id, created_at) VALUES (?, ?, ?)').run(1, bikeId, nowIso());
+    const bikeCreate = (await logs('content')).find((item) => item.target === 'bike' && item.targetId === bikeId);
+    const preview = (await api(`${operations}/${bikeCreate.id}`, { token: superToken })).body.data;
+    assert.match(preview.rollbackReason, /收藏/);
+    assert.equal((await rollback(bikeCreate.id)).status, 409);
+    assert.ok(db.prepare('SELECT id FROM favorite WHERE bike_id = ?').get(bikeId));
+    assert.equal((await api(`/api/admin/bikes/${bikeId}`, { method: 'DELETE', token: superToken })).status, 200);
+    const bikeDelete = (await logs('content')).find((item) => item.target === 'bike' && item.targetId === bikeId);
+    assert.equal(bikeDelete.canPreview, false);
+  });
+
+  test('用户启禁用回退只修改状态，活动回退递增版本', async () => {
+    const status = await api('/api/admin/users/1/status', { method: 'PATCH', token: superToken, body: { status: 'disabled', reason: '状态回退测试' } });
+    assert.equal(status.body.data.changed, true);
+    const userChange = (await logs('users')).find((item) => item.targetId === 1 && item.action === 'user.disable');
+    const preview = (await api(`${operations}/${userChange.id}`, { token: superToken })).body.data;
+    assert.deepEqual(Object.keys(preview.before.row), ['status', 'disabled_reason', 'disabled_at']);
+    assert.equal((await rollback(userChange.id)).status, 200);
+    assert.equal(db.prepare('SELECT status FROM c_user WHERE id = 1').get().status, 'active');
+
+    const id = insertActivity({ title: '活动版本回退测试', status: 'published' });
+    const changed = await api(`/api/admin/activities/${id}/offline`, { method: 'POST', token: operatorToken });
+    assert.equal(changed.status, 200);
+    const operation = (await logs('activity')).find((item) => item.targetId === id && item.action === 'activity.offline');
+    assert.equal((await rollback(operation.id)).status, 200);
+    assert.equal(db.prepare('SELECT status FROM activity WHERE id = ?').get(id).status, 'published');
+    assert.equal(db.prepare('SELECT version FROM activity WHERE id = ?').get(id).version, changed.body.data.version + 1);
+  });
+});

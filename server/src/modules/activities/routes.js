@@ -611,7 +611,7 @@ function register(router) {
     let result;
     try {
       result = await transactionAsync(ctx.db, async (tx) => {
-        const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+        const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?' + (tx.__dialect === 'mysql' ? ' FOR UPDATE' : '')).get(id);
         if (!activity) throw errors.notFound('活动不存在');
         if (activity.status === 'draft') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动尚未发布');
         if (activity.status === 'offline') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动已下架');
@@ -726,7 +726,7 @@ function register(router) {
   router.delete('/api/activities/:id/signup', requireUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const result = await transactionAsync(ctx.db, async (tx) => {
-      const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+      const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?' + (tx.__dialect === 'mysql' ? ' FOR UPDATE' : '')).get(id);
       if (!activity) throw errors.notFound('活动不存在');
       if (Date.now() > Date.parse(activity.end_at)) {
         throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束，无法取消报名');

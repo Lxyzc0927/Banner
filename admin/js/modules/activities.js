@@ -26,12 +26,12 @@ const ActivitiesPage = (() => {
       load(root);
     });
     root.querySelector('#activity-search').addEventListener('keydown', (event) => { if (event.key === 'Enter') root.querySelector('#activity-search-btn').click(); });
-    if (canWrite) root.querySelector('#activity-create').addEventListener('click', () => openForm(root));
+    if (canWrite) root.querySelector('#activity-create').addEventListener('click', () => editForm('activity', () => openForm(root)));
     root.querySelector('#activity-table').addEventListener('click', (event) => {
       const button = event.target.closest('button[data-action]');
       if (!button) return;
       const id = Number(button.dataset.id);
-      if (button.dataset.action === 'edit') Api.activities.detail(id).then((item) => openForm(root, item)).catch(handleError);
+      if (button.dataset.action === 'edit') editForm('activity', async () => openForm(root, await Api.activities.detail(id)));
       if (button.dataset.action === 'publish' || button.dataset.action === 'offline') changeStatus(root, id, button.dataset.action);
       if (button.dataset.action === 'stats') showStats(id);
       if (button.dataset.action === 'export') downloadExport(id);

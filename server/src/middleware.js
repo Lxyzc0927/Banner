@@ -1,6 +1,7 @@
 'use strict';
 
 const { errors, CODES } = require('./errors');
+const { guardMutation } = require('./modules/operations/mutations');
 const {
   parseBearer,
   verifyToken,
@@ -84,7 +85,7 @@ function requireAdmin(permission = null) {
       throw errors.forbidden(`当前账号（${roleLabelFor(row)}）没有该操作权限`);
     }
     ctx.admin = row;
-    return next();
+    return guardMutation(ctx, permission, next);
   };
 }
 

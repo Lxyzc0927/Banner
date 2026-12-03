@@ -246,3 +246,23 @@ CREATE TABLE IF NOT EXISTS chat_log (
 
 INSERT INTO app_meta(`key`, `value`) VALUES ('schema_version', '1')
 ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
+
+-- 后台编辑租约与可审计变更随业务事务提交。
+CREATE TABLE IF NOT EXISTS admin_edit_lease (
+  module_key VARCHAR(24) NOT NULL PRIMARY KEY,
+  owner_id INT DEFAULT NULL,
+  lease_token VARCHAR(36) DEFAULT NULL,
+  expires_at BIGINT DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_change (
+  audit_id INT NOT NULL PRIMARY KEY,
+  module_key VARCHAR(24) NOT NULL,
+  actor_name VARCHAR(128) NOT NULL,
+  before_state MEDIUMTEXT DEFAULT NULL,
+  after_state MEDIUMTEXT DEFAULT NULL,
+  reversible TINYINT NOT NULL DEFAULT 0,
+  rollback_of INT DEFAULT NULL UNIQUE,
+  KEY ix_admin_change_module (module_key, audit_id),
+  CONSTRAINT fk_admin_change_audit FOREIGN KEY (audit_id) REFERENCES audit_log(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

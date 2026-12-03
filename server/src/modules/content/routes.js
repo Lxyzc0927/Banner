@@ -33,9 +33,9 @@ function readBannerInput(body, base = null) {
   const linkType = has('linkType')
     ? enumValue(body.linkType, 'linkType', BANNER_LINK_TYPES, { required: true })
     : source.link_type || 'none';
-  const linkUrl = has('linkUrl')
-    ? String(integer(body.linkUrl, '跳转地址', { required: true, min: 1 }))
-    : source.link_url ?? null;
+  const linkUrl = linkType === 'none' ? null : String(integer(
+    has('linkUrl') ? body.linkUrl : source.link_url, '跳转地址', { required: true, min: 1 },
+  ));
   let sort = source.sort ?? 0;
   if (has('sort')) {
     if (typeof body.sort !== 'number' || !Number.isSafeInteger(body.sort)) {

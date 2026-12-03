@@ -208,7 +208,16 @@ async function request(path, opts = {}) {
     if (!opts.silent) toast('当前为本地数据模式，未发起真实请求');
     throw new Error('MOCK_MODE');
   }
-  const { method = 'GET', body, query, silent = false, responseType = 'json' } = opts;
+  const { method = 'GET', body, query, silent = false, responseType = 'json', editLease } = opts;
+  const module = typeof EditLeases === 'undefined' ? null : EditLeases.moduleFor(path, method);
+  if (module && editLease === undefined) {
+    try {
+      return await EditLeases.run(module, (lease) => request(path, { ...opts, editLease: lease, silent: true }));
+    } catch (error) {
+      if (!silent) toast(error.message);
+      throw error;
+    }
+  }
   // 令牌/账号密码只发给可信地址：baseURL 非本机/私网时直接拒绝，绝不发请求
   if (!isTrustedApiBase(API_CONFIG.baseURL)) {
     if (!silent) toast('后端地址不在允许范围（仅本机/局域网），已阻止请求');
@@ -222,6 +231,7 @@ async function request(path, opts = {}) {
       .join('&');
   }
   const headers = {};
+  if (editLease) headers['X-Edit-Lease'] = editLease;
   const token = Token.get();
   // 记录请求发出时的会话版本，用于 401 时判断是否仍是当前会话
   const sessionVersion = Token.version();
@@ -269,6 +279,7 @@ async function request(path, opts = {}) {
     if (!silent) toast(payload.message || ('请求失败：' + payload.code));
     const err = new Error(payload.message || 'BUSINESS_ERROR');
     err.code = payload.code;
+    err.details = payload.details;
     throw err;
   }
   return payload.data;
@@ -406,6 +417,8 @@ const Api = {
 
   // 退出登录：换新共享尝试标识使所有标签页的在途登录失效，递增退出版本使旧会话记录失效，
   // 递增会话版本使在途请求失效，再清理 token/角色
+  recordLogout: () => request('/api/auth/admin/logout', { method: 'POST', silent: true }).catch(() => {}),
+
   async logout() {
     Token.newLoginAttempt();
     Token.bumpLogoutVersion();

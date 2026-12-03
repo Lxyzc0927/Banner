@@ -4,6 +4,7 @@ let pendingImage = null;   // 本地预览用的 dataURL（演示模式写回 DB
 let pendingFile = null;    // 原始 File：真实模式下先上传到 /api/upload 换 URL 再写入 Banner
 /* 弹窗会话号：每次打开弹窗 +1，用于作废旧弹窗未完成的异步读取，防止图片串到另一条记录 */
 let modalSession = 0;
+let activeDialogClose = null;
 /* 当前弹窗是否正在读取图片，读取期间禁用保存，避免丢图 */
 let imageReading = false;
 /* 读取序号：每次选图自增，只有最新一次读取的回调能更新预览/待保存图/保存状态。
@@ -16,6 +17,7 @@ const PAGE_META = {
   activity: { title: '活动管理', desc: '活动创建、编辑、发布下架、报名统计与名单导出' },
   users: { title: '用户管理', desc: 'C 端用户查询、状态维护、报名及收藏查看' },
   admins: { title: '后台账号', desc: '管理员创建、角色权限分配、账号状态与密码维护' },
+  operations: { title: '操作记录', desc: '查看成员操作、变更前后与可回退状态' },
   analysis: { title: '数据分析', desc: '模块热度、访问趋势、转化漏斗与 AI 智能解读' }
 };
 
@@ -62,7 +64,7 @@ function clampPage(total) {
 
 function setPage(page) {
   if (page === 'user') page = 'users';
-  const permission = { home: 'content:manage', bike: 'content:manage', activity: 'activity:read', users: 'user:read', admins: 'admin:read', analysis: 'analytics:read' }[page];
+  const permission = { home: 'content:manage', bike: 'content:manage', activity: 'activity:read', users: 'user:read', admins: 'admin:read', analysis: 'analytics:read', operations: 'audit:read' }[page];
   if (Bridge.isReal() && !Perm.allows(permission)) {
     toast('当前账号没有访问此模块的权限');
     return;
@@ -71,6 +73,7 @@ function setPage(page) {
   document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   q('#page-title').textContent = PAGE_META[page].title;
   q('#page-desc').textContent = PAGE_META[page].desc;
+  if (typeof EditLeases !== 'undefined') EditLeases.watch(page);
   render();
 }
 
@@ -81,7 +84,7 @@ async function render() {
   // 真实模式：先拉当前页数据写回 DB（演示模式 Bridge.load 直接返回）
   await Bridge.load(state.page);
   if (seq !== renderSeq) return;
-  const map = { home: renderHome, bike: renderBike, activity: () => ActivitiesPage.render(q('#content')), users: () => UsersPage.render(q('#content')), admins: () => AdminsPage.render(q('#content')), analysis: renderAnalysis };
+  const map = { home: renderHome, bike: renderBike, activity: () => ActivitiesPage.render(q('#content')), users: () => UsersPage.render(q('#content')), admins: () => AdminsPage.render(q('#content')), analysis: renderAnalysis, operations: () => OperationsPage.render(q('#content')) };
   map[state.page]();
 }
 
@@ -276,11 +279,8 @@ function aiInsightHTML(i) {
 }
 
 /* 弹窗表单：校验 + 二次确认 */
-function openModal(html) {
-  modalSession += 1;
-  q('#modal-root').innerHTML = `<div class="mask"><div class="modal">${html}</div></div>`;
-}
 function closeModal() {
+  if (activeDialogClose) return activeDialogClose();
   modalSession += 1;   // 使在途的 FileReader 回调失效
   pendingImage = null;
   pendingFile = null;
@@ -353,6 +353,13 @@ async function submitContent(action, payload) {
 }
 
 function openBannerModal(id = null) {
+  return editForm('content', async () => {
+    if (Bridge.isReal()) await Bridge.load('home');
+    showBannerModal(id);
+  });
+}
+
+function showBannerModal(id) {
   state.editId = id; pendingImage = null; pendingFile = null; imageReading = false;
   const b = id ? DB.banners.find(x => x.id === id) : { title: '', image: '', link: '', sort: nextSort(DB.banners) };
   openModal(`<h3>${id ? '编辑' : '新增'} Banner</h3>
@@ -391,6 +398,13 @@ async function saveBanner() {
 }
 
 function openBikeModal(id = null) {
+  return editForm('content', async () => {
+    if (Bridge.isReal()) await Bridge.load('bike');
+    showBikeModal(id);
+  });
+}
+
+function showBikeModal(id) {
   state.editId = id; pendingImage = null; pendingFile = null; imageReading = false;
   const b = id ? DB.bikes.find(x => x.id === id) : { name: '', price: '', cc: 150, category: '' };
   // 类别为自由文本（契约里是原文，如“巡航”），用 datalist 给出已有类别作提示，不限制输入
@@ -429,6 +443,10 @@ async function saveBike() {
 }
 
 function confirmDelete(type, id) {
+  return editForm('content', () => showDeleteDialog(type, id));
+}
+
+function showDeleteDialog(type, id) {
   openModal(`<h3>二次确认</h3><p style="color:#666">确定删除这条记录吗？删除后不可恢复。</p>
     <div class="modal-actions"><button onclick="closeModal()">取消</button><button class="danger" onclick="doDelete('${type}',${id})">确认删除</button></div>`);
 }
@@ -461,7 +479,8 @@ function renderPagination(container, page, total, pageSize, onChange) {
   }));
 }
 
-function openModal({ title, subtitle = '', body = '', size = '' }) {
+function openModal({ title, subtitle = '', body = '', size = '', onClose }) {
+  if (activeDialogClose) activeDialogClose();
   const root = q('#modal-root');
   if (typeof arguments[0] === 'string') {
     modalSession += 1;
@@ -472,21 +491,37 @@ function openModal({ title, subtitle = '', body = '', size = '' }) {
   root.innerHTML = `<div class="modal-backdrop"><div class="modal ${size === 'lg' ? 'modal-lg' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><div><h3>${esc(title)}</h3>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div><button class="modal-close" type="button" aria-label="关闭" data-close>×</button></div><div class="modal-body"></div></div></div>`;
   const modalBody = root.querySelector('.modal-body');
   modalBody.innerHTML = body;
-  const close = () => { modalSession += 1; root.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const backdrop = root.firstElementChild;
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    if (activeDialogClose === close) activeDialogClose = null;
+    if (root.firstElementChild !== backdrop) return;
+    modalSession += 1;
+    root.innerHTML = '';
+    onClose?.();
+  };
   const onKey = (event) => { if (event.key === 'Escape') close(); };
+  activeDialogClose = close;
   document.addEventListener('keydown', onKey);
   root.querySelector('.modal-backdrop').addEventListener('click', (event) => { if (event.target === event.currentTarget) close(); });
   root.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', close));
   return { root, close, setBody(html) { modalBody.innerHTML = html; root.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', close)); } };
 }
 
+function editForm(module, launch) {
+  return typeof EditLeases === 'undefined' ? launch() : EditLeases.open(module, launch);
+}
+
 function confirmDialog(title, message) {
   return new Promise((resolve) => {
-    const modal = openModal({ title, body: `<p class="form-hint">${esc(message)}</p><div class="modal-foot"><button type="button" class="btn btn-ghost" data-close>取消</button><button type="button" class="btn btn-primary" id="confirm-action">确认</button></div>` });
     let settled = false;
-    const finish = (value) => { if (settled) return; settled = true; modal.close(); resolve(value); };
-    modal.root.querySelector('#confirm-action').addEventListener('click', () => finish(true));
-    modal.root.querySelector('[data-close]').addEventListener('click', () => finish(false));
+    const modal = openModal({ title, onClose: () => resolve(false), body: `<p class="form-hint">${esc(message)}</p><div class="modal-foot"><button type="button" class="btn btn-ghost" data-close>取消</button><button type="button" class="btn btn-primary" id="confirm-action">确认</button></div>` });
+    modal.root.querySelector('#confirm-action').addEventListener('click', () => {
+      if (settled) return;
+      settled = true;
+      resolve(true);
+      modal.close();
+    });
   });
 }
 
