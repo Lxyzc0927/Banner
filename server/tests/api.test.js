@@ -1144,9 +1144,9 @@ describe('内容初始化、上传与展示', () => {
         { base: 'CNY', quote: 'JPY', rate: 25, date: '2026-12-03' },
       ]));
     });
-    const create = async (name, cc, quote, status = 1) => {
+    const create = async (name, cc, quote, status = 1, category = '汇率回归') => {
       const result = await api('/api/admin/bikes', { method: 'POST', token: operatorToken, body: {
-        name, category: '汇率回归', cc, price: 0, status, desc: quote && '官方报价：' + quote,
+        name, category, cc, price: 0, status, desc: quote && '官方报价：' + quote,
       } });
       assert.equal(result.body.code, 0);
     };
@@ -1154,9 +1154,16 @@ describe('内容初始化、上传与展示', () => {
     await create('外币 B', 399, '日本 · JPY 659,000（含税）');
     await create('暂无报价', 471, undefined);
     await create('已下架', 421, undefined, 0);
+    await create('区间下边界', 200, undefined, 1, '区间回归');
+    await create('区间内车型', 299, undefined, 1, '区间回归');
+    await create('下一区间', 300, undefined, 1, '区间回归');
 
     const read = async (route) => (await api(route)).body.data;
     const { displacements } = await read('/api/bikes/filters');
+    const band = await read('/api/bikes?ccBand=200');
+    assert.deepEqual(band.list.map(bike => bike.cc).sort((a, b) => a - b), [200, 250, 299]);
+    assert.equal((await read('/api/bikes?ccBand=300')).list.filter(bike => bike.cc === 399).length, 2);
+    assert.equal((await api('/api/bikes?ccBand=201')).status, 400);
     assert.deepEqual(displacements.filter((cc) => cc >= 399), [399, 471]);
     const base = '/api/bikes?category=' + encodeURIComponent('汇率回归');
     assert.equal((await read(base + '&cc=399')).total, 2);
@@ -1172,6 +1179,44 @@ describe('内容初始化、上传与展示', () => {
     const { bikePrice } = require('../../miniprogram/utils/format');
     assert.equal(bikePrice(detail), '¥26,360（JPY 659,000）');
     assert.equal(requests, 1);
+  });
+
+  test('AI 客服按折算价推荐，并在文字与卡片中返回同一笔报价', async (t) => {
+    const { config } = require('../src/config');
+    const originalKey = config.chat.apiKey;
+    config.chat.apiKey = 'fixture-chat-key';
+    t.after(() => { config.chat.apiKey = originalKey; });
+    const originalFetch = globalThis.fetch;
+    let modelCatalog;
+    t.mock.method(globalThis, 'fetch', (url, options) => {
+      if (url === 'https://api.frankfurter.dev/v2/rates?base=CNY') {
+        return Promise.resolve(Response.json([
+          { base: 'CNY', quote: 'USD', rate: 0.125, date: '2026-12-03' },
+          { base: 'CNY', quote: 'JPY', rate: 25, date: '2026-12-03' },
+        ]));
+      }
+      if (url !== config.chat.baseUrl + '/chat/completions') return originalFetch(url, options);
+      const { messages } = JSON.parse(options.body);
+      modelCatalog = JSON.parse(messages[1].content).catalog.bikes;
+      const ids = modelCatalog.filter(bike => bike.category === '客服预算回归' &&
+        bike.priceYuan !== null && bike.priceYuan <= 30000).map(bike => bike.id);
+      return Promise.resolve(Response.json({ choices: [{ message: { content: JSON.stringify({ topic: 'bikes', ids }) } }] }));
+    });
+
+    for (const [name, quote] of [['客服外币 A', 'USD 5,299'], ['客服外币 B', 'JPY 659,000'], ['客服无报价', null]]) {
+      const response = await api('/api/admin/bikes', { method: 'POST', token: operatorToken, body: {
+        name, category: '客服预算回归', cc: 399, price: 0, desc: quote ? '官方报价：' + quote : undefined,
+      } });
+      assert.equal(response.body.code, 0);
+    }
+    const { data: { token } } = (await loginUser('test_u1')).body;
+    const result = await api('/api/chat', { method: 'POST', token, body: { question: '推荐人民币3万元以内的车型' } });
+    assert.equal(result.status, 200);
+    assert.equal(modelCatalog.find(bike => bike.name === '客服外币 B').priceYuan, 26360);
+    assert.equal(modelCatalog.find(bike => bike.name === '客服外币 A').priceYuan, 42392);
+    assert.equal(modelCatalog.find(bike => bike.name === '客服无报价').priceYuan, null);
+    assert.deepEqual(result.body.data.bikes.map(bike => bike.priceCny), [2636000]);
+    assert.match(result.body.data.reply, /¥26,360（JPY 659,000）/);
   });
 });
 

@@ -8,10 +8,10 @@
   </view>
   <scroll-view class="chips" scroll-x enable-flex show-scrollbar="{{false}}">
     <view wx:for="{{ccOptions}}" wx:key="value"
-      class="chip {{item.value ? 'chip-plate' : 'chip-all'}} {{cc === item.value ? 'on chip-' + item.color : ''}}"
+      class="chip {{item.value !== '' ? 'chip-plate' : 'chip-all'}} {{ccBand === item.value ? 'on chip-' + item.color : ''}}"
       hover-class="pressed" data-value="{{item.value}}" bindtap="onCc"
-      aria-role="button" aria-label="{{item.value ? item.value + 'cc' : '全部排量'}}" aria-selected="{{cc === item.value}}">
-      <text class="{{item.value ? 'num' : ''}}">{{item.label}}</text>
+      aria-role="button" aria-label="{{item.ariaLabel}}" aria-selected="{{ccBand === item.value}}">
+      <text class="{{item.value !== '' ? 'num' : ''}}">{{item.label}}</text>
     </view>
   </scroll-view>
   <view class="sortbar">
@@ -46,7 +46,7 @@
   <bike-card wx:for="{{list}}" wx:key="id" bike="{{item}}" />
 </view>
 
-<empty wx:if="{{empty && !loading && !error}}" text="没有符合条件的车型" action-text="{{keyword || cc || pills.length ? '清除筛选' : ''}}" bind:action="onClearFilter" />
+<empty wx:if="{{empty && !loading && !error}}" text="没有符合条件的车型" action-text="{{keyword || ccBand !== '' || pills.length ? '清除筛选' : ''}}" bind:action="onClearFilter" />
 
 <view class="list-foot">
   <text wx:if="{{loading && list.length}}">加载中…</text>

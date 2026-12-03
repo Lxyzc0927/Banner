@@ -115,6 +115,8 @@ function register(router) {
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const category = string(ctx.query.category, 'category', { max: 60 });
     const cc = integer(ctx.query.cc, 'cc', { min: 0, defaultValue: null });
+    const ccBand = integer(ctx.query.ccBand, 'ccBand', { min: 0, max: Number.MAX_SAFE_INTEGER - 100 });
+    if (ccBand !== null && ccBand % 100 !== 0) throw errors.badRequest('排量区间起点必须是 100 的倍数');
     const tier = enumValue(ctx.query.tier, 'tier', TIERS, { defaultValue: null });
     const sort = enumValue(ctx.query.sort, 'sort', SORTS, { defaultValue: null });
     const tagList = (ctx.query.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
@@ -145,6 +147,10 @@ function register(router) {
     if (cc) {
       where.push('b.cc = ?');
       params.push(cc);
+    }
+    if (ccBand !== null) {
+      where.push('b.cc > 0 AND b.cc >= ? AND b.cc < ?');
+      params.push(ccBand, ccBand + 100);
     }
     if (tier === 'entry') {
       where.push('b.cc <= 250');

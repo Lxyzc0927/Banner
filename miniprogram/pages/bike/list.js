@@ -4,7 +4,7 @@ const list = require('../../utils/list')
 const track = require('../../utils/track')
 const bikeFilter = require('../../utils/bike-filter')
 
-const ALL_CC = { label: '全部', value: 0 }
+const ALL_CC = { label: '全部', value: '', ariaLabel: '全部排量' }
 
 const SORT_OPTIONS = [
   { label: '综合', value: '' },
@@ -49,7 +49,7 @@ function optionsView(opts, draft) {
 Page({
   data: Object.assign(list.initialState(), {
     keyword: '',
-    cc: 0,
+    ccBand: '',
     ccOptions: [ALL_CC],
     sort: '',
     sortOptions: SORT_OPTIONS,
@@ -94,13 +94,18 @@ Page({
   loadFilterOptions() {
     return api.getBikeFilters().then(o => {
       this._options = o
-      const ccOptions = [ALL_CC].concat((o.displacements || []).map(value => ({
-        label: String(value), value, color: format.tier(value).color
+      const bands = [...new Set((o.displacements || []).map(cc => Math.floor(cc / 100) * 100))]
+        .sort((a, b) => a - b)
+      const ccOptions = [ALL_CC].concat(bands.map(value => ({
+        label: value === 0 ? '100以下' : String(value),
+        ariaLabel: `${value} 至不足 ${value + 100} cc`,
+        value,
+        color: format.tier(value).color
       })))
-      if (ccOptions.some(option => option.value === this.data.cc)) {
+      if (ccOptions.some(option => option.value === this.data.ccBand)) {
         this.setData({ ccOptions })
       } else {
-        this.setData({ ccOptions, cc: 0 })
+        this.setData({ ccOptions, ccBand: '' })
         return this.refresh()
       }
     }, () => {})
@@ -113,7 +118,7 @@ Page({
     const d = this.data
     return api.getBikes(Object.assign({
       keyword: d.keyword.trim(),
-      cc: d.cc || '',
+      ccBand: d.ccBand,
       minPrice: d.minPrice,
       maxPrice: d.maxPrice,
       sort: d.sort,
@@ -141,9 +146,10 @@ Page({
     this.refresh()
   },
   onCc(e) {
-    const cc = Number(e.currentTarget.dataset.value)
-    if (cc === this.data.cc) return
-    this.setData({ cc })
+    const { value } = e.currentTarget.dataset
+    const ccBand = value === '' ? '' : Number(value)
+    if (ccBand === this.data.ccBand) return
+    this.setData({ ccBand })
     this.refresh()
   },
 
@@ -221,7 +227,7 @@ Page({
       const d = this.data
       const t = d.tagDraft
       api.getBikes({
-        keyword: d.keyword.trim(), cc: d.cc || '', minPrice: d.minPrice, maxPrice: d.maxPrice,
+        keyword: d.keyword.trim(), ccBand: d.ccBand, minPrice: d.minPrice, maxPrice: d.maxPrice,
         category: t.category, tier: t.tier, tags: t.tags.join(','), page: 1, pageSize: 1
       }, { silent: true }).then(res => {
         if (seq === this._previewSeq) this.setData({ previewTotal: res.total })
@@ -256,7 +262,7 @@ Page({
   },
 
   emptyFilters() {
-    return { keyword: '', cc: 0, sort: '', minPrice: '', maxPrice: '', priceText: '', category: '', tier: '', tags: [] }
+    return { keyword: '', ccBand: '', sort: '', minPrice: '', maxPrice: '', priceText: '', category: '', tier: '', tags: [] }
   },
   onClearFilter() {
     this.setData(this.emptyFilters())

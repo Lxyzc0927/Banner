@@ -78,7 +78,7 @@ function register(router) {
       ? body.messages.map(({ role, content }) => ({ role, content }))
       : [{ role: 'user', content: question }];
     const result = await answer(ctx.db, messages);
-    const bikes = result?.bikes ?? await matchBikes(ctx.db, question);
+    const bikes = result?.bikes ?? await withBikePrices((await matchBikes(ctx.db, question)).map(bikeBrief));
     const reply = result?.reply ?? (bikes.length
       ? `为您找到以下相关车型：${bikes.map((row) => row.name).join('、')}`
       : EMPTY_REPLY);
@@ -89,7 +89,7 @@ function register(router) {
       )
       .run(ctx.user.id, sessionId, question, reply, nowIso()));
 
-    ctx.ok({ reply, answer: reply, sessionId, bikes: await withBikePrices(bikes.map(bikeBrief)) });
+    ctx.ok({ reply, answer: reply, sessionId, bikes });
   });
 }
 
