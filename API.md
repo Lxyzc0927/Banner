@@ -82,7 +82,7 @@
 - C 端 token 由 `POST /api/auth/wechat/login` 签发；管理端 token 由 `POST /api/auth/admin/login` 签发；**两套 token 分开签发、互不通用**
 - 所有需登录的请求在 Header 带上 `Authorization: Bearer <token>`
 - 角色沿用两角色：`super_admin`（超级管理员）、`operator`（运营）；**后台登录成功后角色从 `data.admin.role` 读取**，`data.admin.permissions` 直接给出权限点数组
-- 后端按**权限点**鉴权，D 已实现：
+- 后端按**权限点**鉴权。下表列出角色默认权限。运营账号可配置权限数组，空数组表示无授权。
 
 | 权限点 | super_admin | operator | 控制的接口 |
 |---|---|---|---|
@@ -93,6 +93,7 @@
 | activity:export | ✅ | ❌ | 含完整手机号的名单导出（operator 看脱敏 138****5678） |
 | analytics:read | ✅ | ✅ | 各分析接口 |
 | analytics:interpret | ✅ | ❌ | 发起 AI 解读 |
+| content:manage | ✅ | ✅ | 管理 Banner、车型、资讯列表及图片上传 |
 
 ### 6. 字段命名铁律（前后端逐字对齐）
 
@@ -161,6 +162,7 @@
 | 用户列表（管理） | GET /api/admin/users | page/pageSize/keyword/status(active/disabled) | total+list:[{id, openid, nickname, avatarUrl, phone, status, disabledReason, disabledAt, lastLoginAt, createdAt, signupCount}]+summary:{active, disabled} | 403 |
 | 用户详情（管理） | GET /api/admin/users/:id | — | {user:{...}, signups:[最近10条]} | 403/404 |
 | 用户报名记录（管理） | GET /api/admin/users/:id/signups | page/pageSize | total+list（报名字段相同，嵌套 activity 含 id、title、startAt、endAt） | 403/404 |
+| 用户收藏车型（管理） | GET /api/admin/users/:id/favorites | page/pageSize | total+list:[{id, name, category, cc, price, cover, tags}] | 403/404 |
 | 修改用户状态（管理） | PATCH /api/admin/users/:id/status | {status:"active"/"disabled", reason}（禁用时必填 reason，否则 400） | {user:{...}, changed:true/false} | 403/404/400 |
 | 管理员列表（管理） | GET /api/admin/admins | page/pageSize | total+list:[{id, username, displayName, role, roleLabel, status, lastLoginAt, createdAt}] | 403（admin:read） |
 | 新增管理员（管理） | POST /api/admin/admins | {username, password, displayName, role} | {admin:{...}} | 403/400/1006 |

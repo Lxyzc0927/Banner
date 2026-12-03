@@ -118,19 +118,6 @@ const Bridge = (function () {
       jobs.push(Api.bikes.list({ page: 1, pageSize: 200 }).then(d => {
         DB.bikes = (d.list || []).map(Adapt.bike);
       }));
-    } else if (page === 'activity') {
-      jobs.push(Api.activities.list({ page: 1, pageSize: 200 }).then(d => {
-        DB.activities = (d.list || []).map(Adapt.activity);
-      }));
-    } else if (page === 'user') {
-      jobs.push(
-        Api.users.list({ page: 1, pageSize: 200 }).then(d => {
-          DB.users = (d.list || []).map(Adapt.user);
-        }),
-        Api.users.admins({ page: 1, pageSize: 200 }).then(d => {
-          DB.admins = (d.list || []).map(Adapt.admin);
-        }).catch(() => {})   // 管理员列表失败保留演示值
-      );
     } else if (page === 'analysis') {
       jobs.push(
         Api.analytics.moduleHot({}).then(d => {
@@ -244,9 +231,9 @@ const Bridge = (function () {
     return new Promise(resolve => {
       const root = document.getElementById('modal-root');
       if (!root) { resolve(false); return; }
-      root.innerHTML = '<div class="mask"><div class="modal"><h3>后台登录（联调）</h3>' +
+      root.innerHTML = '<div class="mask"><div class="modal"><h3>后台登录</h3>' +
         '<div class="form-row"><label>账号</label><input id="login-user" placeholder="superadmin"></div>' +
-        '<div class="form-row"><label>密码</label><input id="login-pass" type="password" placeholder="Admin@123456"></div>' +
+        '<div class="form-row"><label>密码</label><input id="login-pass" type="password" autocomplete="current-password"></div>' +
         '<div class="modal-actions"><button onclick="Bridge.closeLogin(false)">取消</button>' +
         '<button class="primary" onclick="Bridge.doLogin()">登录</button></div></div></div>';
       Bridge._resolveLogin = resolve;
