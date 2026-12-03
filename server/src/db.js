@@ -100,12 +100,12 @@ function resetDatabase(file = config.dbPath) {
 }
 
 function getMeta(key, db = getDb()) {
-  const row = db.prepare('SELECT value FROM app_meta WHERE key = ?').get(key);
+  const row = db.prepare('SELECT `value` FROM app_meta WHERE `key` = ?').get(key);
   return row ? row.value : null;
 }
 
 function setMeta(key, value, db = getDb()) {
-  db.prepare('INSERT INTO app_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+  db.prepare('INSERT INTO app_meta(`key`, `value`) VALUES (?, ?) ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`').run(key, String(value));
 }
 
 // ==================== 新增：双驱动异步 API ====================
@@ -200,7 +200,7 @@ async function setMetaAsync(key, value) {
   if (DRIVER === 'mysql') {
     await execute('INSERT INTO app_meta(`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)', [key, String(value)]);
   } else {
-    await execute('INSERT INTO app_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, String(value)]);
+    await execute('INSERT INTO app_meta(`key`, `value`) VALUES (?, ?) ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`', [key, String(value)]);
   }
 }
 

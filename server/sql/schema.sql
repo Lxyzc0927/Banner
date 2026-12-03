@@ -3,8 +3,8 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS app_meta (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
+  `key`   TEXT PRIMARY KEY,
+  `value` TEXT NOT NULL
 );
 
 -- 后台账号：至少两种角色（super_admin / operator）
@@ -134,8 +134,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS ix_audit_created ON audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit_log(actor_type, actor_id, created_at DESC);
 
-INSERT INTO app_meta(key, value) VALUES ('schema_version', '1')
-ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+INSERT INTO app_meta(`key`, `value`) VALUES ('schema_version', '1')
+ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`;
 -- ============ 任务3（秦旭）的内容模块表 ============
 
 -- 首页轮播图：status 控制上下架，sort 越小越靠前；C 端由 link_type+link_url 拼成 link
