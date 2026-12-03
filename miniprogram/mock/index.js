@@ -127,7 +127,11 @@ const routes = [
   ['GET', /^\/api\/bikes\/filters$/, false, () => {
     const bikes = onlineBikes()
     const uniq = arr => arr.filter((v, i) => arr.indexOf(v) === i)
-    return ok({ categories: uniq(bikes.map(b => b.category)), tags: uniq([].concat.apply([], bikes.map(b => b.tags))) })
+    return ok({
+      categories: uniq(bikes.map(b => b.category)),
+      tags: uniq([].concat.apply([], bikes.map(b => b.tags))),
+      displacements: uniq(bikes.map(b => b.cc).filter(cc => cc > 0)).sort((a, b) => a - b)
+    })
   }],
   ['GET', /^\/api\/bikes\/(\d+)$/, false, (q, p, s, authed) => {
     const b = onlineBikes().find(x => x.id === Number(p[1]))

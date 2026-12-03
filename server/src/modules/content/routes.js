@@ -6,6 +6,7 @@ const { asObject, string, integer, enumValue, pagination } = require('../../vali
 const { nowIso } = require('../../time');
 const { audit } = require('../../audit');
 const { bannerView, newsView, bikeBrief } = require('../bikes/model');
+const { withBikePrices } = require('../bikes/pricing');
 
 const BANNER_LINK_TYPES = ['bike', 'activity', 'news', 'none'];
 
@@ -91,7 +92,7 @@ function register(router) {
       .prepare("SELECT * FROM bike WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT 4")
       .all()))
       .map(bikeBrief);
-    ctx.ok({ banners, news, hotBikes });
+    ctx.ok({ banners, news, hotBikes: await withBikePrices(hotBikes) });
   });
 
   // ---------------- C 端：Banner / 资讯 ----------------

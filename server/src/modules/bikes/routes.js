@@ -7,6 +7,7 @@ const { nowIso } = require('../../time');
 const { transactionAsync } = require('../../db');
 const { audit } = require('../../audit');
 const { bikeBrief, parseTags, parseSpecs } = require('./model');
+const { withBikePrices } = require('./pricing');
 const { saveUpload } = require('./upload');
 
 const SPEC_KEYS = ['power', 'torque', 'weight', 'seatHeight', 'tank'];
@@ -93,10 +94,12 @@ function readBikeInput(body, base = null) {
 function register(router) {
   // 注意：/api/bikes/filters 与 /api/bikes/hot 必须注册在 /api/bikes/:id 之前
   router.get('/api/bikes/filters', async (ctx) => {
-    const rows = await (ctx.db.prepare("SELECT category, tags FROM bike WHERE status = 1").all());
+    const rows = await (ctx.db.prepare("SELECT category, cc, tags FROM bike WHERE status = 1").all());
     const categories = [...new Set(rows.map((row) => row.category).filter(Boolean))].sort();
     const tags = [...new Set(rows.flatMap((row) => parseTags(row.tags)))].sort();
-    ctx.ok({ categories, tags });
+    const displacements = [...new Set(rows.map((row) => Number(row.cc)).filter((cc) => cc > 0))]
+      .sort((a, b) => a - b);
+    ctx.ok({ categories, tags, displacements });
   });
 
   router.get('/api/bikes/hot', async (ctx) => {
@@ -104,7 +107,7 @@ function register(router) {
     const rows = await (ctx.db
       .prepare('SELECT * FROM bike WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT ?')
       .all(limit));
-    ctx.ok(rows.map(bikeBrief));
+    ctx.ok(await withBikePrices(rows.map(bikeBrief)));
   });
 
   router.get('/api/bikes', async (ctx) => {
@@ -150,38 +153,46 @@ function register(router) {
     } else if (tier === 'big') {
       where.push('b.cc >= 500');
     }
-    if (minPrice !== null || maxPrice !== null) where.push('b.price > 0');
-    if (minPrice !== null) {
-      where.push('b.price >= ?');
-      params.push(Math.round(minPrice * 100));
-    }
-    if (maxPrice !== null) {
-      where.push('b.price <= ?');
-      params.push(Math.round(maxPrice * 100));
-    }
     for (const tag of tagList) {
       where.push('b.tags LIKE ?');
       params.push(`%"${tag.replace(/[%"\\]/g, '\\$&')}"%`);
     }
     const whereSql = `WHERE ${where.join(' AND ')}`;
-    const orderSql = sort === 'price_asc'
-      ? 'CASE WHEN b.price > 0 THEN 0 ELSE 1 END, b.price ASC, b.id ASC'
-      : sort === 'price_desc'
-        ? 'b.price DESC, b.id ASC'
-        : 'b.sort ASC, b.id ASC';
+    const orderSql = 'ORDER BY b.sort ASC, b.id ASC';
+    if (sort || minPrice !== null || maxPrice !== null) {
+      const rows = await ctx.db.prepare(`SELECT b.* FROM bike b ${whereSql} ${orderSql}`).all(...params);
+      const minFen = minPrice === null ? 0 : Math.round(minPrice * 100);
+      const maxFen = maxPrice === null ? Infinity : Math.round(maxPrice * 100);
+      let bikes = await withBikePrices(rows.map(bikeBrief));
+      if (minPrice !== null || maxPrice !== null) {
+        bikes = bikes.filter((bike) => bike.priceCny !== null && bike.priceCny >= minFen && bike.priceCny <= maxFen);
+      }
+      if (sort) {
+        const direction = sort === 'price_asc' ? 1 : -1;
+        bikes.sort((a, b) => {
+          if (a.priceCny === null || b.priceCny === null) {
+            return Number(a.priceCny === null) - Number(b.priceCny === null) || a.id - b.id;
+          }
+          return direction * (a.priceCny - b.priceCny) || a.id - b.id;
+        });
+      }
+      ctx.ok({ list: bikes.slice(offset, offset + pageSize), total: bikes.length, page, pageSize });
+      return;
+    }
 
-    const total = (await (ctx.db.prepare(`SELECT COUNT(*) AS count FROM bike b ${whereSql}`).get(...params))).count;
-    const rows = await (ctx.db
-      .prepare(`SELECT b.* FROM bike b ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
-      .all(...params, pageSize, offset));
-    ctx.ok({ list: rows.map(bikeBrief), total, page, pageSize });
+    const total = (await ctx.db.prepare(`SELECT COUNT(*) AS count FROM bike b ${whereSql}`).get(...params)).count;
+    const rows = await ctx.db.prepare(`SELECT b.* FROM bike b ${whereSql} ${orderSql} LIMIT ? OFFSET ?`)
+      .all(...params, pageSize, offset);
+    ctx.ok({ list: await withBikePrices(rows.map(bikeBrief)), total, page, pageSize });
   });
 
   router.get('/api/bikes/:id', optionalUser, async (ctx) => {
     const id = integer(ctx.params.id, '车型 id', { required: true, min: 1 });
     const row = await (ctx.db.prepare('SELECT * FROM bike WHERE id = ? AND status = 1').get(id));
     if (!row) throw errors.notFound('车型不存在或已下架');
-    ctx.ok(await (bikeDetail(ctx.db, row, ctx.user?.id || null)));
+    const detail = await bikeDetail(ctx.db, row, ctx.user?.id || null);
+    const [priced] = await withBikePrices([detail]);
+    ctx.ok(priced);
   });
 
   // ---------------- 管理端：车型 CRUD ----------------

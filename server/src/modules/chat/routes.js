@@ -6,6 +6,7 @@ const { requireUser } = require('../../middleware');
 const { asObject, string } = require('../../validate');
 const { nowIso } = require('../../time');
 const { bikeBrief, parseTags } = require('../bikes/model');
+const { withBikePrices } = require('../bikes/pricing');
 const { answer } = require('./assistant');
 
 const EMPTY_REPLY = '暂无相关车型信息，您可以浏览车型列表';
@@ -88,7 +89,7 @@ function register(router) {
       )
       .run(ctx.user.id, sessionId, question, reply, nowIso()));
 
-    ctx.ok({ reply, answer: reply, sessionId, bikes: bikes.map(bikeBrief) });
+    ctx.ok({ reply, answer: reply, sessionId, bikes: await withBikePrices(bikes.map(bikeBrief)) });
   });
 }
 

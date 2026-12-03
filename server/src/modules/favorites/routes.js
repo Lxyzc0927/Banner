@@ -5,6 +5,7 @@ const { requireUser } = require('../../middleware');
 const { integer, pagination } = require('../../validate');
 const { nowIso } = require('../../time');
 const { bikeBrief } = require('../bikes/model');
+const { withBikePrices } = require('../bikes/pricing');
 
 function register(router) {
   router.post('/api/bikes/:id/favorite', requireUser, async (ctx) => {
@@ -41,7 +42,7 @@ function register(router) {
          ORDER BY f.created_at DESC, f.id DESC LIMIT ? OFFSET ?`,
       )
       .all(...params, pageSize, offset));
-    ctx.ok({ list: rows.map(bikeBrief), total, page, pageSize });
+    ctx.ok({ list: await withBikePrices(rows.map(bikeBrief)), total, page, pageSize });
   });
 }
 
