@@ -225,6 +225,8 @@ Authorization: Bearer <token>
 
 权限点：
 
+后台账号角色保留 `operator` 与 `super_admin`。超级管理员可从 `/api/auth/admin/roles` 返回的权限点组合中分配内容、活动、用户或数据分析职责；前端按实际权限点显示对应页面，接口仍由服务端权限中间件校验。
+
 | 权限 | super_admin | operator |
 | --- | --- | --- |
 | `admin:read` / `admin:write` | ✓ | — |
@@ -248,35 +250,14 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "id": 3,
-  "username": "dashboard_only",
-  "displayName": "数据看板账号",
-  "role": "operator",
-  "roleLabel": "数据看板",
+  "id": 1,
+  "username": "superadmin",
+  "displayName": "超级管理员",
+  "role": "super_admin",
+  "roleLabel": "超级管理员",
   "status": "active",
-  "permissions": ["analytics:read"],
-  "permissionPreset": "dashboard",
   "lastLoginAt": "2026-11-25T07:13:12.000Z",
   "createdAt": "2026-11-25T07:12:34.000Z"
-}
-```
-
-`permissionPreset`：`dashboard` / `activity_user` / `operator` / `custom` / `all`（超级管理员）。
-列表响应还带 `permissions` 权限目录和 `presets` 预设，供后台渲染复选框。
-
-`GET /api/auth/admin/roles`（需 `admin:read`）返回：
-
-```json
-{
-  "roles": [
-    { "value": "operator", "label": "运营管理员", "permissions": ["analytics:read"] }
-  ],
-  "permissions": [
-    { "key": "analytics:read", "label": "数据看板", "superOnly": false }
-  ],
-  "presets": [
-    { "key": "dashboard", "label": "数据看板", "permissions": ["analytics:read"] }
-  ]
 }
 ```
 
@@ -286,22 +267,13 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "username": "dashboard_only",
-  "password": "Dashboard@123",
-  "displayName": "数据看板账号",
-  "role": "operator",
-  "permissions": ["analytics:read"]
+  "username": "operator2",
+  "password": "Operator2@123",
+  "displayName": "运营二号",
+  "role": "operator"
 }
 ```
 
-- `role=super_admin`：自动拥有全部权限，`permissions` 可省略。
-- `role=operator`：`permissions` 省略表示沿用运营管理员默认权限；传数组表示按数组授权。
-- 常用预设：
-  - 数据看板：`["analytics:read"]`
-  - 活动 / 用户管理：`["activity:read","activity:write","activity:publish","activity:export_masked","user:read","user:write"]`
-  - 运营管理员：上面两类之和
-  - 自定义：任意普通权限组合
-- `admin:read`、`admin:write`、`activity:export`、`analytics:interpret`、`audit:read` 是超管专属，分配给运营账号会返回 403。
 - 用户名 3—40 位，仅字母 / 数字 / `_ . -`。
 - 密码至少 8 位。
 - 重复用户名：`1006`。
@@ -312,11 +284,9 @@ Authorization: Bearer <token>
 `PUT /api/admin/admins/:id`（需 `admin:write`）
 
 ```json
-{ "displayName": "运营二号", "role": "operator", "status": "active", "permissions": ["analytics:read"] }
+{ "displayName": "运营二号", "role": "operator", "status": "active" }
 ```
 
-- 不传 `permissions` 时保留原权限；传数组时整体替换。
-- 改成 `super_admin` 会自动清空自定义权限，恢复全部权限。
 - 不能禁用自己：`1007`。
 - 不能降低自己的角色：`1007`。
 - 不能移除最后一名启用的超级管理员：`1007`。
@@ -429,6 +399,10 @@ Authorization: Bearer <token>
   "pageSize": 10
 }
 ```
+
+`GET /api/admin/users/:id/favorites?page=1&pageSize=10`（需 `user:read`）
+
+返回指定用户收藏的车型分页列表，字段包含车型 `id`、`name`、`category`、`cc`、`price`、`cover` 和 `tags`。
 
 ## 5. 活动管理（后台）
 
@@ -853,7 +827,7 @@ Authorization: Bearer <token>
 | --- | --- | --- |
 | `view` | `module`：`home` / `bike` / `bike_detail` / `activity` / `activity_detail` / `mine` / `chat`；详情带 `bikeId` / `activityId` | `module` + `action=view` + `page` |
 | `signup_click` | `activityId` | `module=activity`、`page=activity_detail`、`action=signup_click` |
-| `signup_success` | `activityId` | 同上，`action=signup_success` |
+| `signup_success`（服务端记录） | 报名接口生成 | 与有效报名一起提交。`/api/track` 忽略此事件 |
 | `bike_sort` | `sort` | `module=bike`、`page=bike_list`、`action=bike_sort` |
 | `bike_price_filter` | `min` / `max` | `module=bike`、`page=bike_list` |
 | `bike_tag_filter` | `source` / `category` / `tier` / `tags` | `module=bike`、`page=bike_list` |

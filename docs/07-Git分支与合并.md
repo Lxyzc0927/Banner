@@ -1,4 +1,4 @@
-﻿# 07 · Git 分支上传与合并
+# 07 · Git 分支上传与合并
 
 > 组长的仓库已经在 `main` 上分好了四条分支。现在不需要 Pull Request：每个人在自己的分支里提交、推送，然后把分支合并回 `main` 即可。
 >
@@ -22,7 +22,7 @@ main
 ├── feat/auth-users      登录 / 手机号 / 后台账号 / C 端用户
 ├── feat/activities      活动发布 / 报名 / 统计 / 导出
 ├── feat/analytics       模拟数据 / 热度 / 趋势 / 漏斗 / AI
-└── feat/admin-ui        后台演示控制台
+└── feat/admin-ui        统一管理后台页面
 ```
 
 下面命令里的 `<你的分支>` 替换成实际分支名，例如 `feat/activities`。
@@ -37,10 +37,6 @@ git switch feature/lumenh26
 
 # 从 main 恢复被删掉的前端目录
 git checkout origin/main -- miniprogram admin .impeccable DESIGN.md PRODUCT.md
-
-# 删除旧分支错误的小图标目录（main 用 miniprogram/assets/tab）
-git rm -r --cached miniprogram/tab 2>/dev/null || true
-rm -rf miniprogram/tab
 
 # 数据库不要进 Git（如果旧提交跟踪了）
 git rm --cached server/data/app.db 2>/dev/null || true
@@ -64,8 +60,6 @@ git diff --name-status origin/main...HEAD | Select-String '^D\s+(miniprogram|adm
 ```powershell
 node tools/push_via_api.js --reset --base main --branch feature/lumenh26
 ```
-
-> **不要用网页分批上传 `miniprogram/` / `admin/`。** 旧 D 分支的 `miniprogram/tab/` 和 main 的 `miniprogram/assets/tab/` 路径不同，手工上传会把图标目录搬错，还会漏掉 `miniprogram/.gitignore`、`.impeccable`。以 main 为底重置才安全。
 
 ## 2. 第一次拉代码
 
@@ -121,7 +115,7 @@ server/src/modules/analytics/
 server/src/scripts/generate-mock.js
 server/src/scripts/report.js
 reports/
-server/public/admin/
+admin/js/modules/{auth,users,admins}.js
 docs/05-分析口径.md
 docs/06-AI解读.md
 server/tests/api.test.js（分析用例）
@@ -297,7 +291,7 @@ npm test                           # 全绿
 - [ ] 数据库变更说明了新增表 / 字段 / 索引
 - [ ] 报名相关改动在事务内完成“查重 + 数名额 + 插入”
 - [ ] 权限接口用 operator 账号验证过 403
-- [ ] `npm test` 33 个用例通过
+- [ ] `npm test` 31 个用例通过
 - [ ] 合并后主链路能演示：登录 → 活动 → 报名 → 统计 → 看板
 
 ## 9. 如果组内已经有一套后端
@@ -326,5 +320,4 @@ npm start
 把 `reports/screenshots/` 的截图放进答辩 PPT；把 `git log --oneline --graph` 截图放进“协作与过程”页。
 
 > 没有 PR 不等于没有评审：合并前至少让一名组员看一眼 `git diff`，合并后立刻跑一遍主链路。出问题能找到人，才算分工。
-
 

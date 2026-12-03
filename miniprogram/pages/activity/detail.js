@@ -25,9 +25,10 @@ Page({
 
   onLoad(query) {
     this.id = Number(query.id)
-    this.load().catch(() => {})
     track('view', { module: 'activity_detail', activityId: this.id })
   },
+
+  onShow() { return this.load().catch(() => {}) },
 
   load() {
     const seq = (this._loadSeq || 0) + 1
@@ -79,7 +80,6 @@ Page({
 
     this.setData({ submitting: true })
     api.signup(this.id, { remark: this.data.form.remark.trim() }).then(res => {
-      track('signup_success', { activityId: this.id })
       this.setData({ sheet: false, 'form.remark': '' })
       wx.showToast({ title: '报名成功', icon: 'success' })
       return this.load().then(() => res)
