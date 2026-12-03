@@ -216,3 +216,21 @@ CREATE TABLE IF NOT EXISTS chat_log (
 );
 CREATE INDEX IF NOT EXISTS ix_chat_log_user ON chat_log(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_chat_log_session ON chat_log(session_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS admin_edit_lease (
+  module_key TEXT PRIMARY KEY,
+  owner_id INTEGER,
+  lease_token TEXT,
+  expires_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS admin_change (
+  audit_id INTEGER PRIMARY KEY REFERENCES audit_log(id),
+  module_key TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  before_state TEXT,
+  after_state TEXT,
+  reversible INTEGER NOT NULL DEFAULT 0,
+  rollback_of INTEGER UNIQUE
+);
+CREATE INDEX IF NOT EXISTS ix_admin_change_module ON admin_change(module_key, audit_id);

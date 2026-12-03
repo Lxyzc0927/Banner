@@ -162,6 +162,7 @@ function register(router) {
 
   router.get('/api/auth/admin/credential', requireAdmin(), (ctx) => {
     const file = sealCredential(parseBearer(ctx.req));
+    audit(ctx, 'admin.credential_download', { targetType: 'admin_user', targetId: ctx.admin.id });
     ctx.headersSent = true;
     ctx.res.writeHead(200, {
       'Content-Type': 'application/octet-stream',

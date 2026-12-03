@@ -19,10 +19,14 @@ function showAdminShell(admin = {}) {
       users: 'user:read',
       admins: 'admin:read',
       analysis: 'analytics:read',
+      operations: 'audit:read',
     }[link.dataset.page];
-    link.hidden = Bridge.isReal() && !Perm.allows(permission);
+    link.hidden = (link.dataset.page === 'operations' && !Bridge.isReal()) || (Bridge.isReal() && !Perm.allows(permission));
   });
   q('#logout-button').onclick = async () => {
+    if (typeof EditLeases !== 'undefined') await EditLeases.release();
+    closeModal();
+    Api.recordLogout();
     await Api.logout();
     showLogin();
     toast('已退出登录');
@@ -38,6 +42,7 @@ function firstAllowedPage() {
       users: 'user:read',
       admins: 'admin:read',
       analysis: 'analytics:read',
+      operations: 'audit:read',
     }[page];
     return !Bridge.isReal() || Perm.allows(permission);
   });

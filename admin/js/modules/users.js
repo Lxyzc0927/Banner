@@ -21,7 +21,7 @@ const UsersPage = (() => {
       const id = Number(button.dataset.id);
       if (button.dataset.action === 'signups') Bridge.isReal() ? showSignups(id) : toast('演示数据没有报名记录');
       if (button.dataset.action === 'favorites') Bridge.isReal() ? showFavorites(id) : toast('演示数据没有收藏记录');
-      if (button.dataset.action === 'disable') Bridge.isReal() ? disable(id, button.dataset.name) : toggleDemo(id, false);
+      if (button.dataset.action === 'disable') Bridge.isReal() ? editForm('users', () => disable(id, button.dataset.name)) : toggleDemo(id, false);
       if (button.dataset.action === 'enable') Bridge.isReal() ? enable(id) : toggleDemo(id, true);
     });
     await load(root);

@@ -72,6 +72,7 @@ async function execute(sql, params = []) {
 async function transactionAsync(dbOrFn, maybeFn) {
   const fn = typeof dbOrFn === 'function' ? dbOrFn : maybeFn;
   const explicitDb = typeof dbOrFn === 'function' ? null : dbOrFn;
+  if (explicitDb?.__transaction) return fn(explicitDb);
   if (explicitDb?.__dialect === 'sqlite') return explicitDb.transaction(fn);
   const connection = await getPool().getConnection();
   try {
@@ -81,7 +82,7 @@ async function transactionAsync(dbOrFn, maybeFn) {
       queryOne: async (sql, params = []) => { const [rows] = await connection.query(toMySqlSql(sql), params); return rows[0] || null; },
       execute: async (sql, params = []) => { const [result] = await connection.execute(toMySqlSql(sql), params); return { affectedRows: result.affectedRows, insertId: result.insertId, changedRows: result.changedRows }; },
     };
-    const result = await fn(makeHandle(api));
+    const result = await fn({ ...makeHandle(api), __transaction: true });
     await connection.commit();
     return result;
   } catch (error) {

@@ -52,7 +52,7 @@ function createAsyncDbHandle(database) {
       await previous;
       database.exec('BEGIN IMMEDIATE;');
       try {
-        const result = await fn(handle);
+        const result = await fn({ ...handle, __transaction: true });
         database.exec('COMMIT;');
         return result;
       } catch (error) {

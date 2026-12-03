@@ -27,14 +27,14 @@ const AdminsPage = (() => {
     root.innerHTML = `<div class="toolbar"><div class="toolbar-left"><input class="input" id="admin-search" type="search" value="${escape(state.keyword)}" placeholder="搜索用户名或显示名称"><button class="btn" id="admin-search-btn">查询</button></div>${canWrite ? '<button class="btn btn-primary" id="admin-create">+ 新建管理员</button>' : '<span class="toolbar-note">当前账号只有查看权限</span>'}</div><article class="panel table-panel"><div id="admin-table" class="table-empty">加载中…</div></article><div class="pagination" id="admin-pagination"></div>`;
     root.querySelector('#admin-search-btn').addEventListener('click', () => { state.keyword = root.querySelector('#admin-search').value.trim(); state.page = 1; load(root); });
     root.querySelector('#admin-search').addEventListener('keydown', (event) => { if (event.key === 'Enter') root.querySelector('#admin-search-btn').click(); });
-    if (canWrite) root.querySelector('#admin-create').addEventListener('click', () => openForm(root));
+    if (canWrite) root.querySelector('#admin-create').addEventListener('click', () => editForm('admins', () => openForm(root)));
     root.querySelector('#admin-table').addEventListener('click', (event) => {
       const button = event.target.closest('button[data-action]');
       if (!button) return;
       const admin = button.dataset.admin ? JSON.parse(decodeURIComponent(button.dataset.admin)) : null;
-      if (button.dataset.action === 'edit') openForm(root, admin);
-      if (button.dataset.action === 'delete') deleteAdmin(root, admin);
-      if (button.dataset.action === 'password') resetPassword(root, Number(button.dataset.id));
+      if (button.dataset.action === 'edit') editForm('admins', () => openForm(root, admin));
+      if (button.dataset.action === 'delete') editForm('admins', () => deleteAdmin(root, admin));
+      if (button.dataset.action === 'password') editForm('admins', () => resetPassword(root, Number(button.dataset.id)));
     });
     await load(root);
   }
