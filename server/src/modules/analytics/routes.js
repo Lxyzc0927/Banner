@@ -13,55 +13,55 @@ const {
   summary,
   compare,
   latestInsight,
-} = require('./service');
+} = require('./service-async');
 const { generateInsight } = require('./ai');
 const { audit } = require('../../audit');
 
 const lastInterpretAt = new Map();
 
 function register(router) {
-  router.get('/api/admin/analytics/overview', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/overview', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
     ctx.ok({
       range: { from: range.from, to: range.to, days: range.days },
-      overview: overview(ctx.db, range),
-      compare: compare(ctx.db, range),
+      overview: await overview(ctx.db, range),
+      compare: await compare(ctx.db, range),
     });
   });
 
-  router.get('/api/admin/analytics/modules', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/modules', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
-    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: moduleHeat(ctx.db, range) });
+    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: await moduleHeat(ctx.db, range) });
   });
 
-  router.get('/api/admin/analytics/trend', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/trend', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
-    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: trend(ctx.db, range) });
+    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: await trend(ctx.db, range) });
   });
 
-  router.get('/api/admin/analytics/funnel', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/funnel', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
     const activityId = integer(ctx.query.activityId, 'activityId', { min: 1, defaultValue: null });
     ctx.ok({
       range: { from: range.from, to: range.to, days: range.days },
-      ...funnel(ctx.db, range, { activityId }),
+      ...await funnel(ctx.db, range, { activityId }),
     });
   });
 
-  router.get('/api/admin/analytics/channels', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/channels', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
-    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: channelBreakdown(ctx.db, range) });
+    ctx.ok({ range: { from: range.from, to: range.to, days: range.days }, list: await channelBreakdown(ctx.db, range) });
   });
 
-  router.get('/api/admin/analytics/summary', requireAdmin('analytics:read'), (ctx) => {
+  router.get('/api/admin/analytics/summary', requireAdmin('analytics:read'), async (ctx) => {
     const range = dateRange(ctx.query, { defaultDays: 14, maxDays: config.analytics.maxRangeDays });
-    const data = summary(ctx.db, range);
-    data.compare = compare(ctx.db, range);
+    const data = await summary(ctx.db, range);
+    data.compare = await compare(ctx.db, range);
     ctx.ok(data);
   });
 
-  router.get('/api/admin/analytics/insights/latest', requireAdmin('analytics:read'), (ctx) => {
-    ctx.ok({ insight: latestInsight(ctx.db) });
+  router.get('/api/admin/analytics/insights/latest', requireAdmin('analytics:read'), async (ctx) => {
+    ctx.ok({ insight: await latestInsight(ctx.db) });
   });
 
   router.post('/api/admin/analytics/interpret', requireAdmin('analytics:interpret'), async (ctx) => {

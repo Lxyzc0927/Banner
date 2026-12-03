@@ -9,6 +9,14 @@ server/data/
 
 # secrets
 .env
+.env.*
+!.env.example
+*.credential
+*.pem
+*.key
+*.p12
+*.pfx
+*.dpapi
 
 # logs
 *.log

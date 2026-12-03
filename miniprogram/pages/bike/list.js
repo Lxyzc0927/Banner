@@ -73,10 +73,10 @@ Page({
 
   onLoad() {
     this._options = { categories: [], tags: [] }
-    api.getBikeFilters().then(o => { this._options = o }, () => {})
   },
   onShow() {
     track('view', { module: 'bike' })
+    api.getBikeFilters().then(o => { this._options = o }, () => {})
     // 从车型详情点标签跳来：只按这个标签筛选
     const f = bikeFilter.take()
     if (f) {
@@ -88,11 +88,8 @@ Page({
       this.updatePills()
       wx.pageScrollTo({ scrollTop: 0, duration: 0 })
       track('bike_tag_filter', Object.assign({ source: 'detail' }, f))
-      this.refresh()
-    } else if (!this._loaded) {
-      this.refresh()
     }
-    this._loaded = true
+    this.refresh()
   },
   onPullDownRefresh() { this.refresh().then(() => wx.stopPullDownRefresh()) },
   onReachBottom() { this.loadMore() },

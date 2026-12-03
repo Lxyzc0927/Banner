@@ -4,6 +4,6 @@
   <view class="info">
     <view class="name">{{bike.name}}</view>
     <view class="meta"><text>{{bike.category}}</text><text class="dot">{{tierLabel}}</text></view>
+    <view class="meta">{{priceText}}</view>
   </view>
-  <view class="price"><text class="yen">¥</text><text class="num">{{priceText}}</text></view>
 </view>

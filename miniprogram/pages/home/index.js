@@ -25,7 +25,7 @@ function plateOf(link) {
   }
   return api.getBike(id, { silent: true }).then(b => ({
     // 车型 Banner 跟排量档位走：150/250 白牌、300/400 黄牌、500 红牌
-    big: String(b.cc), unit: 'cc', line: `${b.name}，¥${format.priceFromFen(b.price)} 起`, color: format.tier(b.cc).color
+    big: String(b.cc), unit: 'cc', line: `${b.name}，${format.bikePrice(b)}`, color: format.tier(b.cc).color
   }), () => null)
 }
 
@@ -41,8 +41,10 @@ Page({
     error: false
   },
 
-  onLoad() { this.load() },
-  onShow() { track('view', { module: 'home' }) },
+  onShow() {
+    track('view', { module: 'home' })
+    this.load()
+  },
   onPullDownRefresh() { this.load().then(() => wx.stopPullDownRefresh()) },
 
   // 连续下拉刷新时，每次加载拿一个序号；迟到的旧结果（含 Banner 装饰、在售总数）一律丢弃

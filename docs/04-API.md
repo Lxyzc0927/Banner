@@ -178,7 +178,7 @@ Authorization: Bearer <token>
 `POST /api/auth/admin/login`
 
 ```json
-{ "username": "superadmin", "password": "Admin@123456" }
+{ "username": "superadmin", "password": "<SEED_ADMIN_PASSWORD>" }
 ```
 
 响应：
@@ -886,7 +886,7 @@ curl http://127.0.0.1:3000/api/health
 # 后台登录
 curl -X POST http://127.0.0.1:3000/api/auth/admin/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"superadmin","password":"Admin@123456"}'
+  -d '{"username":"superadmin","password":"<SEED_ADMIN_PASSWORD>"}'
 
 # 看板数据（替换 TOKEN）
 curl "http://127.0.0.1:3000/api/admin/analytics/summary?from=2026-11-12&to=2026-11-25" \

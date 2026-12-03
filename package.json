@@ -6,13 +6,16 @@
   "scripts": {
     "start": "node server/src/server.js",
     "dev": "node --watch server/src/server.js",
-    "db:reset": "node server/src/scripts/seed.js --reset",
-    "seed": "node server/src/scripts/seed.js",
-    "mock": "node server/src/scripts/generate-mock.js",
-    "report": "node server/src/scripts/report.js",
-    "test": "node --test server/tests/api.test.js"
+    "seed": "node server/src/scripts/seed-mysql.js",
+    "mock": "node server/src/scripts/generate-mock-mysql.js",
+    "report": "node server/src/scripts/report-mysql.js",
+    "test": "node --test server/tests/api.test.js",
+    "db:smoke": "node server/src/scripts/smoke-db.js"
   },
   "engines": {
     "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "mysql2": "^3.25.0"
   }
 }

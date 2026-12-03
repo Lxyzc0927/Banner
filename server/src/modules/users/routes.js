@@ -30,7 +30,7 @@ function adminUserView(row) {
 }
 
 function register(router) {
-  router.get('/api/admin/users', requireAdmin('user:read'), (ctx) => {
+  router.get('/api/admin/users', requireAdmin('user:read'), async (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const status = enumValue(ctx.query.status, 'status', ['active', 'disabled'], { defaultValue: null });
@@ -48,10 +48,10 @@ function register(router) {
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-    const total = ctx.db
+    const total = (await (ctx.db
       .prepare(`SELECT COUNT(*) AS count FROM c_user u ${whereSql}`)
-      .get(...params).count;
-    const rows = ctx.db
+      .get(...params))).count;
+    const rows = await (ctx.db
       .prepare(
         `SELECT u.*,
                 (SELECT COUNT(*) FROM signup s WHERE s.user_id = u.id AND s.status = 'confirmed') AS signup_count
@@ -60,7 +60,7 @@ function register(router) {
          ORDER BY u.created_at DESC, u.id DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(...params, pageSize, offset);
+      .all(...params, pageSize, offset));
 
     ctx.ok({
       list: rows.map(adminUserView),
@@ -68,24 +68,24 @@ function register(router) {
       page,
       pageSize,
       summary: {
-        active: ctx.db.prepare("SELECT COUNT(*) AS c FROM c_user WHERE status = 'active'").get().c,
-        disabled: ctx.db.prepare("SELECT COUNT(*) AS c FROM c_user WHERE status = 'disabled'").get().c,
+        active: (await (ctx.db.prepare("SELECT COUNT(*) AS c FROM c_user WHERE status = 'active'").get())).c,
+        disabled: (await (ctx.db.prepare("SELECT COUNT(*) AS c FROM c_user WHERE status = 'disabled'").get())).c,
       },
     });
   });
 
-  router.get('/api/admin/users/:id', requireAdmin('user:read'), (ctx) => {
+  router.get('/api/admin/users/:id', requireAdmin('user:read'), async (ctx) => {
     const id = integer(ctx.params.id, '用户 id', { required: true, min: 1 });
-    const row = ctx.db
+    const row = await (ctx.db
       .prepare(
         `SELECT u.*,
                 (SELECT COUNT(*) FROM signup s WHERE s.user_id = u.id AND s.status = 'confirmed') AS signup_count
          FROM c_user u WHERE u.id = ?`,
       )
-      .get(id);
+      .get(id));
     if (!row) throw errors.notFound('用户不存在');
 
-    const signups = ctx.db
+    const signups = await (ctx.db
       .prepare(
         `SELECT s.id, s.signup_no, s.status, s.created_at, s.cancelled_at,
                 a.id AS activity_id, a.title AS activity_title, a.start_at, a.end_at, a.status AS activity_status
@@ -94,7 +94,7 @@ function register(router) {
          ORDER BY s.created_at DESC
          LIMIT 10`,
       )
-      .all(id);
+      .all(id));
 
     ctx.ok({
       user: adminUserView(row),
@@ -115,46 +115,46 @@ function register(router) {
     });
   });
 
-  router.patch('/api/admin/users/:id/status', requireAdmin('user:write'), (ctx) => {
+  router.patch('/api/admin/users/:id/status', requireAdmin('user:write'), async (ctx) => {
     const id = integer(ctx.params.id, '用户 id', { required: true, min: 1 });
     const body = asObject(ctx.body || {});
     const status = enumValue(body.status, 'status', ['active', 'disabled'], { required: true });
     const reason = string(body.reason, 'reason', { max: 200 });
 
-    const user = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(id);
+    const user = await (ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(id));
     if (!user) throw errors.notFound('用户不存在');
     if (status === 'disabled' && !reason) throw errors.badRequest('禁用用户时必须填写原因');
 
     if (status === 'disabled' && user.status === 'disabled') {
-      const fresh = ctx.db
+      const fresh = await (ctx.db
         .prepare(
           `SELECT u.*,
                   (SELECT COUNT(*) FROM signup s WHERE s.user_id = u.id AND s.status = 'confirmed') AS signup_count
            FROM c_user u WHERE u.id = ?`,
         )
-        .get(id);
+        .get(id));
       ctx.ok({ user: adminUserView(fresh), changed: false });
       return;
     }
     if (status === 'active' && user.status === 'active') {
-      const fresh = ctx.db
+      const fresh = await (ctx.db
         .prepare(
           `SELECT u.*,
                   (SELECT COUNT(*) FROM signup s WHERE s.user_id = u.id AND s.status = 'confirmed') AS signup_count
            FROM c_user u WHERE u.id = ?`,
         )
-        .get(id);
+        .get(id));
       ctx.ok({ user: adminUserView(fresh), changed: false });
       return;
     }
 
     const now = nowIso();
-    ctx.db
+    await (ctx.db
       .prepare(
         `UPDATE c_user SET status = ?, disabled_reason = ?, disabled_at = ?, updated_at = ?
          WHERE id = ?`,
       )
-      .run(status, status === 'disabled' ? reason : null, status === 'disabled' ? now : null, now, id);
+      .run(status, status === 'disabled' ? reason : null, status === 'disabled' ? now : null, now, id));
 
     audit(ctx, status === 'disabled' ? 'user.disable' : 'user.enable', {
       targetType: 'c_user',
@@ -162,23 +162,23 @@ function register(router) {
       detail: { reason: reason || null },
     });
 
-    const fresh = ctx.db
+    const fresh = await (ctx.db
       .prepare(
         `SELECT u.*,
                 (SELECT COUNT(*) FROM signup s WHERE s.user_id = u.id AND s.status = 'confirmed') AS signup_count
          FROM c_user u WHERE u.id = ?`,
       )
-      .get(id);
+      .get(id));
     ctx.ok({ user: adminUserView(fresh), changed: true });
   });
 
-  router.get('/api/admin/users/:id/signups', requireAdmin('user:read'), (ctx) => {
+  router.get('/api/admin/users/:id/signups', requireAdmin('user:read'), async (ctx) => {
     const id = integer(ctx.params.id, '用户 id', { required: true, min: 1 });
     const { page, pageSize, offset } = pagination(ctx.query);
-    const user = ctx.db.prepare('SELECT id FROM c_user WHERE id = ?').get(id);
+    const user = await (ctx.db.prepare('SELECT id FROM c_user WHERE id = ?').get(id));
     if (!user) throw errors.notFound('用户不存在');
-    const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM signup WHERE user_id = ?').get(id).count;
-    const rows = ctx.db
+    const total = (await (ctx.db.prepare('SELECT COUNT(*) AS count FROM signup WHERE user_id = ?').get(id))).count;
+    const rows = await (ctx.db
       .prepare(
         `SELECT s.*, a.title AS activity_title, a.start_at, a.end_at
          FROM signup s JOIN activity a ON a.id = s.activity_id
@@ -186,7 +186,7 @@ function register(router) {
          ORDER BY s.created_at DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(id, pageSize, offset);
+      .all(id, pageSize, offset));
     ctx.ok({
       list: rows.map((s) => ({
         id: s.id,
@@ -205,16 +205,16 @@ function register(router) {
     });
   });
 
-  router.get('/api/admin/users/:id/favorites', requireAdmin('user:read'), (ctx) => {
+  router.get('/api/admin/users/:id/favorites', requireAdmin('user:read'), async (ctx) => {
     const id = integer(ctx.params.id, '用户 id', { required: true, min: 1 });
     const { page, pageSize, offset } = pagination(ctx.query);
-    const user = ctx.db.prepare('SELECT id FROM c_user WHERE id = ?').get(id);
+    const user = await (ctx.db.prepare('SELECT id FROM c_user WHERE id = ?').get(id));
     if (!user) throw errors.notFound('用户不存在');
-    const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM favorite WHERE user_id = ?').get(id).count;
-    const rows = ctx.db.prepare(
+    const total = (await (ctx.db.prepare('SELECT COUNT(*) AS count FROM favorite WHERE user_id = ?').get(id))).count;
+    const rows = await (ctx.db.prepare(
       `SELECT b.* FROM bike b JOIN favorite f ON f.bike_id = b.id
        WHERE f.user_id = ? ORDER BY f.created_at DESC, b.id DESC LIMIT ? OFFSET ?`,
-    ).all(id, pageSize, offset);
+    ).all(id, pageSize, offset));
     ctx.ok({ list: rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -227,10 +227,10 @@ function register(router) {
   });
 
   // C 端：我的报名；同时兼容小程序现有的 /api/signups/mine
-  const mySignupsHandler = (ctx) => {
+  const mySignupsHandler = async (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
-    const total = ctx.db.prepare('SELECT COUNT(*) AS count FROM signup WHERE user_id = ?').get(ctx.user.id).count;
-    const rows = ctx.db
+    const total = (await (ctx.db.prepare('SELECT COUNT(*) AS count FROM signup WHERE user_id = ?').get(ctx.user.id))).count;
+    const rows = await (ctx.db
       .prepare(
         `SELECT s.*, a.title AS activity_title, a.cover, a.location, a.start_at, a.end_at, a.status AS activity_status
          FROM signup s JOIN activity a ON a.id = s.activity_id
@@ -238,7 +238,7 @@ function register(router) {
          ORDER BY s.created_at DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(ctx.user.id, pageSize, offset);
+      .all(ctx.user.id, pageSize, offset));
     ctx.ok({
       list: rows.map((s) => ({
         id: s.id,

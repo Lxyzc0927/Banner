@@ -18,10 +18,9 @@ const {
   addDays,
   eachDay,
   formatLocalDateTime,
-  timeModifier,
   localDayStartIso,
 } = require('../../time');
-const { transaction } = require('../../db');
+const { transactionAsync } = require('../../db');
 const { audit } = require('../../audit');
 const { toCsv } = require('../../csv');
 const { recordEvent } = require('../track/events');
@@ -132,8 +131,8 @@ function readActivityInput(body, base = null) {
   return { title, subtitle, cover, description, location, startAt, endAt, signupStartAt, signupEndAt, quota, status };
 }
 
-function getActivityOrThrow(db, id) {
-  const row = db.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+async function getActivityOrThrow(db, id) {
+  const row = await (db.prepare('SELECT * FROM activity WHERE id = ?').get(id));
   if (!row) throw errors.notFound('活动不存在');
   return row;
 }
@@ -151,7 +150,7 @@ function phoneView(ctx, phone) {
 
 function register(router) {
   // ---------------- 后台：活动管理 ----------------
-  router.get('/api/admin/activities', requireAdmin('activity:read'), (ctx) => {
+  router.get('/api/admin/activities', requireAdmin('activity:read'), async (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const status = enumValue(ctx.query.status, 'status', STATUSES, { defaultValue: null });
@@ -181,8 +180,8 @@ function register(router) {
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-    const total = ctx.db.prepare(`SELECT COUNT(*) AS count FROM activity a ${whereSql}`).get(...params).count;
-    const rows = ctx.db
+    const total = (await (ctx.db.prepare(`SELECT COUNT(*) AS count FROM activity a ${whereSql}`).get(...params))).count;
+    const rows = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
@@ -193,7 +192,7 @@ function register(router) {
          ORDER BY a.start_at DESC, a.id DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(...params, pageSize, offset);
+      .all(...params, pageSize, offset));
 
     ctx.ok({
       list: rows.map((row) => activityView(row, { includeAdmin: true })),
@@ -201,18 +200,18 @@ function register(router) {
       page,
       pageSize,
       summary: {
-        draft: ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'draft'").get().c,
-        published: ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'published'").get().c,
-        offline: ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'offline'").get().c,
+        draft: (await (ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'draft'").get())).c,
+        published: (await (ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'published'").get())).c,
+        offline: (await (ctx.db.prepare("SELECT COUNT(*) AS c FROM activity WHERE status = 'offline'").get())).c,
       },
     });
   });
 
-  router.post('/api/admin/activities', requireAdmin('activity:write'), (ctx) => {
+  router.post('/api/admin/activities', requireAdmin('activity:write'), async (ctx) => {
     const body = asObject(ctx.body || {});
     const input = readActivityInput(body);
     const now = nowIso();
-    const info = ctx.db
+    const info = await (ctx.db
       .prepare(
         `INSERT INTO activity(title, subtitle, cover, description, location,
                               start_at, end_at, signup_start_at, signup_end_at,
@@ -234,14 +233,14 @@ function register(router) {
         ctx.admin.id,
         now,
         now,
-      );
-    const row = ctx.db
+      ));
+    const row = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count
          FROM activity a LEFT JOIN admin_user u ON u.id = a.created_by WHERE a.id = ?`,
       )
-      .get(Number(info.lastInsertRowid));
+      .get(Number(info.lastInsertRowid)));
     audit(ctx, 'activity.create', {
       targetType: 'activity',
       targetId: row.id,
@@ -250,9 +249,9 @@ function register(router) {
     ctx.json({ code: 0, message: '活动已创建', data: activityView(row, { includeAdmin: true }) }, 201);
   });
 
-  router.get('/api/admin/activities/:id', requireAdmin('activity:read'), (ctx) => {
+  router.get('/api/admin/activities/:id', requireAdmin('activity:read'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const row = ctx.db
+    const row = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
@@ -260,28 +259,28 @@ function register(router) {
          FROM activity a LEFT JOIN admin_user u ON u.id = a.created_by
          WHERE a.id = ?`,
       )
-      .get(id);
+      .get(id));
     if (!row) throw errors.notFound('活动不存在');
     ctx.ok(activityView(row, { includeAdmin: true }));
   });
 
-  router.put('/api/admin/activities/:id', requireAdmin('activity:write'), (ctx) => {
+  router.put('/api/admin/activities/:id', requireAdmin('activity:write'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const body = asObject(ctx.body || {});
-    const current = getActivityOrThrow(ctx.db, id);
+    const current = await (getActivityOrThrow(ctx.db, id));
     const expectedVersion = integer(body.version, 'version', { min: 1, defaultValue: null });
     if (expectedVersion !== null && expectedVersion !== current.version) {
       throw errors.business(CODES.CONCURRENT_UPDATE, '活动已被其他人修改，请刷新后重试');
     }
     const input = readActivityInput(body, current);
-    const signedUp = ctx.db
+    const signedUp = (await (ctx.db
       .prepare("SELECT COUNT(*) AS c FROM signup WHERE activity_id = ? AND status = 'confirmed'")
-      .get(id).c;
+      .get(id))).c;
     if (input.quota < signedUp) {
       throw errors.business(CODES.INVALID_STATE, `名额不能小于已报名人数（当前 ${signedUp} 人）`);
     }
     const now = nowIso();
-    ctx.db
+    await (ctx.db
       .prepare(
         `UPDATE activity SET title = ?, subtitle = ?, cover = ?, description = ?, location = ?,
                 start_at = ?, end_at = ?, signup_start_at = ?, signup_end_at = ?,
@@ -302,15 +301,15 @@ function register(router) {
         input.status,
         now,
         id,
-      );
-    const row = ctx.db
+      ));
+    const row = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'cancelled') AS cancelled_count
          FROM activity a LEFT JOIN admin_user u ON u.id = a.created_by WHERE a.id = ?`,
       )
-      .get(id);
+      .get(id));
     audit(ctx, 'activity.update', {
       targetType: 'activity',
       targetId: id,
@@ -319,54 +318,54 @@ function register(router) {
     ctx.ok(activityView(row, { includeAdmin: true }));
   });
 
-  router.post('/api/admin/activities/:id/publish', requireAdmin('activity:publish'), (ctx) => {
+  router.post('/api/admin/activities/:id/publish', requireAdmin('activity:publish'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const row = getActivityOrThrow(ctx.db, id);
+    const row = await (getActivityOrThrow(ctx.db, id));
     if (row.status === 'published') throw errors.business(CODES.INVALID_STATE, '活动已经是发布状态');
     if (Date.parse(row.end_at) <= Date.now()) {
       throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束，不能发布');
     }
     const now = nowIso();
-    ctx.db
+    await (ctx.db
       .prepare("UPDATE activity SET status = 'published', version = version + 1, updated_at = ? WHERE id = ?")
-      .run(now, id);
+      .run(now, id));
     audit(ctx, 'activity.publish', { targetType: 'activity', targetId: id });
-    const fresh = ctx.db
+    const fresh = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'cancelled') AS cancelled_count
          FROM activity a LEFT JOIN admin_user u ON u.id = a.created_by WHERE a.id = ?`,
       )
-      .get(id);
+      .get(id));
     ctx.ok(activityView(fresh, { includeAdmin: true }));
   });
 
-  router.post('/api/admin/activities/:id/offline', requireAdmin('activity:publish'), (ctx) => {
+  router.post('/api/admin/activities/:id/offline', requireAdmin('activity:publish'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const row = getActivityOrThrow(ctx.db, id);
+    const row = await (getActivityOrThrow(ctx.db, id));
     if (row.status === 'offline') throw errors.business(CODES.INVALID_STATE, '活动已经下架');
     const now = nowIso();
-    ctx.db
+    await (ctx.db
       .prepare("UPDATE activity SET status = 'offline', version = version + 1, updated_at = ? WHERE id = ?")
-      .run(now, id);
+      .run(now, id));
     audit(ctx, 'activity.offline', { targetType: 'activity', targetId: id });
-    const fresh = ctx.db
+    const fresh = await (ctx.db
       .prepare(
         `SELECT a.*, u.display_name AS created_by_name,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'cancelled') AS cancelled_count
          FROM activity a LEFT JOIN admin_user u ON u.id = a.created_by WHERE a.id = ?`,
       )
-      .get(id);
+      .get(id));
     ctx.ok(activityView(fresh, { includeAdmin: true }));
   });
 
   // ---------------- 后台：报名统计 / 名单 ----------------
-  router.get('/api/admin/activities/:id/stats', requireAdmin('activity:read'), (ctx) => {
+  router.get('/api/admin/activities/:id/stats', requireAdmin('activity:read'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const activity = getActivityOrThrow(ctx.db, id);
-    const counts = ctx.db
+    const activity = await (getActivityOrThrow(ctx.db, id));
+    const counts = await (ctx.db
       .prepare(
         `SELECT
            SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed,
@@ -374,26 +373,26 @@ function register(router) {
            COUNT(*) AS total
          FROM signup WHERE activity_id = ?`,
       )
-      .get(id);
+      .get(id));
     const confirmed = counts.confirmed || 0;
     const cancelled = counts.cancelled || 0;
     const days = eachDay(addDays(localDay(), -13), localDay());
-    const dailyRows = ctx.db
+    const dailyRows = await (ctx.db
       .prepare(
-        `SELECT strftime('%Y-%m-%d', created_at, ?) AS day, COUNT(*) AS count
+        `SELECT DATE_FORMAT(DATE_ADD(STR_TO_DATE(REPLACE(LEFT(created_at, 19), 'T', ' '), '%Y-%m-%d %H:%i:%s'), INTERVAL 8 HOUR), '%Y-%m-%d') AS day, COUNT(*) AS count
          FROM signup WHERE activity_id = ? AND status = 'confirmed' AND created_at >= ?
          GROUP BY day`,
       )
-      .all(timeModifier(), id, localDayStartIso(days[0]));
+      .all(id, localDayStartIso(days[0])));
     const dailyMap = new Map(dailyRows.map((row) => [row.day, row.count]));
-    const recent = ctx.db
+    const recent = await (ctx.db
       .prepare(
         `SELECT s.signup_no, s.phone, s.created_at, u.nickname
          FROM signup s JOIN c_user u ON u.id = s.user_id
          WHERE s.activity_id = ? AND s.status = 'confirmed'
          ORDER BY s.created_at DESC LIMIT 8`,
       )
-      .all(id);
+      .all(id));
 
     ctx.ok({
       activity: activityView({ ...activity, signup_count: confirmed }, { includeAdmin: true }),
@@ -413,9 +412,9 @@ function register(router) {
     });
   });
 
-  router.get('/api/admin/activities/:id/signups', requireAdmin('activity:read'), (ctx) => {
+  router.get('/api/admin/activities/:id/signups', requireAdmin('activity:read'), async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    getActivityOrThrow(ctx.db, id);
+    await (getActivityOrThrow(ctx.db, id));
     const { page, pageSize, offset } = pagination(ctx.query);
     const status = enumValue(ctx.query.status, 'status', ['confirmed', 'cancelled'], { defaultValue: null });
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
@@ -432,10 +431,10 @@ function register(router) {
       params.push(like, like, like);
     }
     const whereSql = `WHERE ${where.join(' AND ')}`;
-    const total = ctx.db
+    const total = (await (ctx.db
       .prepare(`SELECT COUNT(*) AS count FROM signup s JOIN c_user u ON u.id = s.user_id ${whereSql}`)
-      .get(...params).count;
-    const rows = ctx.db
+      .get(...params))).count;
+    const rows = await (ctx.db
       .prepare(
         `SELECT s.*, u.nickname, u.avatar_url, u.status AS user_status
          FROM signup s JOIN c_user u ON u.id = s.user_id
@@ -443,16 +442,16 @@ function register(router) {
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(...params, pageSize, offset);
+      .all(...params, pageSize, offset));
 
-    const summary = ctx.db
+    const summary = await (ctx.db
       .prepare(
         `SELECT
            SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed,
            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled
          FROM signup WHERE activity_id = ?`,
       )
-      .get(id);
+      .get(id));
 
     ctx.ok({
       list: rows.map((s) => ({
@@ -476,12 +475,12 @@ function register(router) {
     });
   });
 
-  router.get('/api/admin/activities/:id/signups/export', requireAdmin('activity:read'), (ctx) => {
+  router.get('/api/admin/activities/:id/signups/export', requireAdmin('activity:read'), async (ctx) => {
     const fullPhone = adminHasPermission(ctx.admin, 'activity:export');
     const canMasked = adminHasPermission(ctx.admin, 'activity:export_masked');
     if (!fullPhone && !canMasked) throw errors.forbidden('当前账号没有名单导出权限');
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const activity = getActivityOrThrow(ctx.db, id);
+    const activity = await (getActivityOrThrow(ctx.db, id));
     const status = enumValue(ctx.query.status, 'status', ['confirmed', 'cancelled'], { defaultValue: null });
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const where = ['s.activity_id = ?'];
@@ -495,14 +494,14 @@ function register(router) {
       const like = `%${keyword}%`;
       params.push(like, like, like);
     }
-    const rows = ctx.db
+    const rows = await (ctx.db
       .prepare(
         `SELECT s.*, u.nickname FROM signup s JOIN c_user u ON u.id = s.user_id
          WHERE ${where.join(' AND ')}
          ORDER BY s.created_at ASC, s.id ASC
          LIMIT 10000`,
       )
-      .all(...params);
+      .all(...params));
     const csv = toCsv(
       ['报名编号', '活动名称', '用户ID', '昵称', '手机号', '报名状态', '报名时间', '取消时间', '备注'],
       rows.map((s) => [
@@ -527,7 +526,7 @@ function register(router) {
   });
 
   // ---------------- C 端：活动列表 / 详情 / 报名 ----------------
-  router.get('/api/activities', optionalUser, (ctx) => {
+  router.get('/api/activities', optionalUser, async (ctx) => {
     const { page, pageSize, offset } = pagination(ctx.query);
     const keyword = string(ctx.query.keyword, 'keyword', { max: 50 });
     const includeEnded = ctx.query.includeEnded === 'true' || ctx.query.includeEnded === '1';
@@ -544,9 +543,9 @@ function register(router) {
       params.push(like, like);
     }
     const whereSql = `WHERE ${where.join(' AND ')}`;
-    const total = ctx.db.prepare(`SELECT COUNT(*) AS count FROM activity a ${whereSql}`).get(...params).count;
+    const total = (await (ctx.db.prepare(`SELECT COUNT(*) AS count FROM activity a ${whereSql}`).get(...params))).count;
     const userId = ctx.user?.id || 0;
-    const rows = ctx.db
+    const rows = await (ctx.db
       .prepare(
         `SELECT a.*,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
@@ -557,7 +556,7 @@ function register(router) {
                   a.start_at ASC, a.id DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(userId, ...params, now, now, pageSize, offset);
+      .all(userId, ...params, now, now, pageSize, offset));
 
     ctx.ok({
       list: rows.map((row) => activityView(row, { signedUp: row.signed_up })),
@@ -567,26 +566,26 @@ function register(router) {
     });
   });
 
-  router.get('/api/activities/:id', optionalUser, (ctx) => {
+  router.get('/api/activities/:id', optionalUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const userId = ctx.user?.id || 0;
-    const row = ctx.db
+    const row = await (ctx.db
       .prepare(
         `SELECT a.*,
                 (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count,
                 EXISTS(SELECT 1 FROM signup s WHERE s.activity_id = a.id AND s.user_id = ? AND s.status = 'confirmed') AS signed_up
          FROM activity a WHERE a.id = ? AND a.status = 'published'`,
       )
-      .get(userId, id);
+      .get(userId, id));
     if (!row) throw errors.notFound('活动不存在或已下架');
     let mySignup = null;
     if (ctx.user) {
-      mySignup = ctx.db
+      mySignup = await (ctx.db
         .prepare(
           `SELECT id, signup_no, status, phone, remark, created_at
            FROM signup WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'`,
         )
-        .get(id, ctx.user.id);
+        .get(id, ctx.user.id));
     }
     ctx.ok({
       ...activityView(row, { signedUp: row.signed_up }),
@@ -603,7 +602,7 @@ function register(router) {
     });
   });
 
-  router.post('/api/activities/:id/signup', requireUser, (ctx) => {
+  router.post('/api/activities/:id/signup', requireUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
     const body = asObject(ctx.body || {});
     const remark = string(body.remark, '备注', { max: 200 });
@@ -611,14 +610,14 @@ function register(router) {
 
     let result;
     try {
-      result = transaction(ctx.db, () => {
-        const activity = ctx.db.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+      result = await transactionAsync(ctx.db, async (tx) => {
+        const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
         if (!activity) throw errors.notFound('活动不存在');
         if (activity.status === 'draft') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动尚未发布');
         if (activity.status === 'offline') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动已下架');
         if (activity.status !== 'published') throw errors.business(CODES.ACTIVITY_OFFLINE, '活动不可报名');
 
-        const user = ctx.db.prepare('SELECT * FROM c_user WHERE id = ?').get(userId);
+        const user = await tx.prepare('SELECT * FROM c_user WHERE id = ?').get(userId);
         if (!user || user.status !== 'active') {
           throw errors.business(CODES.USER_DISABLED, '账号已被禁用，无法报名');
         }
@@ -635,7 +634,7 @@ function register(router) {
           throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束');
         }
 
-        const existing = ctx.db
+        const existing = await tx
           .prepare("SELECT * FROM signup WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'")
           .get(id, userId);
         if (existing) {
@@ -645,9 +644,9 @@ function register(router) {
           });
         }
 
-        const confirmed = ctx.db
+        const confirmed = (await tx
           .prepare("SELECT COUNT(*) AS c FROM signup WHERE activity_id = ? AND status = 'confirmed'")
-          .get(id).c;
+          .get(id)).c;
         if (confirmed >= activity.quota) {
           throw errors.business(CODES.QUOTA_FULL, '该活动名额已满');
         }
@@ -656,22 +655,22 @@ function register(router) {
         let signup;
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
-            const info = ctx.db
+            const info = await tx
               .prepare(
                 `INSERT INTO signup(signup_no, activity_id, user_id, phone, remark, status, created_at)
                  VALUES (?, ?, ?, ?, ?, 'confirmed', ?)`,
               )
               .run(signupNumber(id), id, userId, user.phone, remark, nowIsoValue);
-            signup = ctx.db.prepare('SELECT * FROM signup WHERE id = ?').get(Number(info.lastInsertRowid));
+            signup = await tx.prepare('SELECT * FROM signup WHERE id = ?').get(Number(info.lastInsertRowid));
             break;
           } catch (error) {
-            if (!/UNIQUE constraint failed/i.test(error.message)) throw error;
+            if (!/UNIQUE constraint failed|Duplicate entry/i.test(error.message)) throw error;
             if (attempt === 2) {
               throw errors.business(CODES.ALREADY_SIGNED_UP, '报名记录冲突，请刷新后查看');
             }
           }
         }
-        const fresh = ctx.db
+        const fresh = await tx
           .prepare(
             `SELECT a.*,
                     (SELECT COUNT(*) FROM signup s WHERE s.activity_id = a.id AND s.status = 'confirmed') AS signup_count
@@ -679,13 +678,13 @@ function register(router) {
           )
           .get(id);
         // 报名与成功事件一起提交，任一步失败都不计为转化。
-        recordEvent(ctx, {
+        await recordEvent(ctx, {
           module: 'activity', action: 'signup_success', page: 'activity_detail', targetId: id,
-        }, { sessionId: body.sessionId, channel: body.channel }, `evt_signup_${signup.id}`);
+        }, { sessionId: body.sessionId, channel: body.channel }, `evt_signup_${signup.id}`, tx);
         return { signup, activity: fresh };
       });
     } catch (error) {
-      if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      if (error instanceof Error && /UNIQUE constraint failed|Duplicate entry/i.test(error.message)) {
         throw errors.business(CODES.ALREADY_SIGNED_UP, '你已经报名过该活动');
       }
       throw error;
@@ -724,25 +723,25 @@ function register(router) {
     );
   });
 
-  router.delete('/api/activities/:id/signup', requireUser, (ctx) => {
+  router.delete('/api/activities/:id/signup', requireUser, async (ctx) => {
     const id = integer(ctx.params.id, '活动 id', { required: true, min: 1 });
-    const result = transaction(ctx.db, () => {
-      const activity = ctx.db.prepare('SELECT * FROM activity WHERE id = ?').get(id);
+    const result = await transactionAsync(ctx.db, async (tx) => {
+      const activity = await tx.prepare('SELECT * FROM activity WHERE id = ?').get(id);
       if (!activity) throw errors.notFound('活动不存在');
       if (Date.now() > Date.parse(activity.end_at)) {
         throw errors.business(CODES.ACTIVITY_NOT_OPEN, '活动已结束，无法取消报名');
       }
-      const signup = ctx.db
+      const signup = await tx
         .prepare("SELECT * FROM signup WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'")
         .get(id, ctx.user.id);
       if (!signup) throw errors.notFound('未找到有效报名记录');
       const now = nowIso();
-      ctx.db
+      await tx
         .prepare("UPDATE signup SET status = 'cancelled', cancelled_at = ? WHERE id = ?")
         .run(now, signup.id);
-      const confirmed = ctx.db
+      const confirmed = (await tx
         .prepare("SELECT COUNT(*) AS c FROM signup WHERE activity_id = ? AND status = 'confirmed'")
-        .get(id).c;
+        .get(id)).c;
       return { signup, now, confirmed, activity };
     });
     audit(ctx, 'activity.cancel_signup', {

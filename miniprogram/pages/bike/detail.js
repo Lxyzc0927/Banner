@@ -14,7 +14,7 @@ function paramsOf(b) {
     { label: '整备质量', value: b.weight, unit: 'kg' },
     { label: '座高', value: b.seatHeight, unit: 'mm' },
     { label: '油箱容积', value: b.tank, unit: 'L' }
-  ]
+  ].filter(item => item.value !== null && item.value !== undefined)
 }
 
 Page({
@@ -28,22 +28,26 @@ Page({
 
   onLoad(query) {
     this.id = Number(query.id)
-    this.load()
     track('view', { module: 'bike_detail', bikeId: this.id })
   },
 
+  onShow() { if (this.id) this.load() },
+
   load() {
+    const seq = (this._loadSeq || 0) + 1
+    this._loadSeq = seq
     return api.getBike(this.id).then(bike => {
+      if (seq !== this._loadSeq) return
       if (!bike.images.length && bike.cover) bike = Object.assign({}, bike, { images: [bike.cover] })
       wx.setNavigationBarTitle({ title: bike.name })
       const plateCc = format.displacement(bike.cc)
       const tier = format.tier(plateCc)
       this.setData({
-        bike, plateCc, priceText: format.priceFromFen(bike.price), params: paramsOf(bike),
+        bike, plateCc, priceText: format.bikePrice(bike), params: paramsOf(bike),
         tierLabel: tier.label, tierKey: tier.key, tierColor: tier.color, error: ''
       })
     }, err => {
-      this.setData({ error: err.message || '加载失败' })
+      if (seq === this._loadSeq) this.setData({ bike: null, error: err.message || '加载失败' })
     })
   },
 
@@ -81,6 +85,6 @@ Page({
 
   onShareAppMessage() {
     const b = this.data.bike
-    return { title: b ? `${b.name} · ¥${this.data.priceText}` : 'XX 摩托', path: `/pages/bike/detail?id=${this.id}` }
+    return { title: b ? b.name : 'XX 摩托', path: `/pages/bike/detail?id=${this.id}` }
   }
 })

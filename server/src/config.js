@@ -1,7 +1,9 @@
 'use strict';
 
 const fs = require('node:fs');
+const { createHash, randomBytes } = require('node:crypto');
 const path = require('node:path');
+const { loadChatKey } = require('./modules/chat/secret');
 
 const SERVER_DIR = path.resolve(__dirname, '..');
 const ROOT_DIR = path.resolve(SERVER_DIR, '..');
@@ -43,21 +45,38 @@ const dbPath = path.isAbsolute(process.env.DB_PATH || '')
   ? process.env.DB_PATH
   : path.resolve(serverDir, process.env.DB_PATH || 'data/app.db');
 
-const defaultJwtSecret = 'dev-only-change-me-please-32-chars';
-const jwtSecret = process.env.JWT_SECRET || defaultJwtSecret;
+const configuredJwtSecret = process.env.JWT_SECRET?.trim();
+// 拒用旧版公开示例值，为本机开发生成临时签名密钥。
+const isDefaultSecret = !configuredJwtSecret
+  || createHash('sha256').update(configuredJwtSecret).digest('hex') === '7b5f44105ec0670f7d7aab8b5822fdd624b0c79f70ff8f8ad73f82387b503f70';
+const jwtSecret = isDefaultSecret ? randomBytes(32).toString('hex') : configuredJwtSecret;
+
+const chat = {
+    baseUrl: 'https://api.deepseek.com',
+    model: process.env.CHAT_MODEL || 'deepseek-flash',
+    apiKey: loadChatKey(process.env.CHAT_KEY_DPAPI_FILE),
+    timeoutMs: 20000,
+};
 
 const config = {
   rootDir: ROOT_DIR,
   serverDir,
   adminDir: path.join(ROOT_DIR, 'admin'),
-  uploadDir: path.join(path.dirname(dbPath), 'uploads'),
+  uploadDir: process.env.UPLOAD_DIR || path.join(serverDir, 'data', 'uploads'),
   reportsDir: path.join(ROOT_DIR, 'reports'),
   port: int('PORT', 3000),
   host: process.env.HOST || '127.0.0.1',
   dbPath,
+  db: {
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: int('DB_PORT', 3306),
+    user: process.env.DB_USER || 'banner_app',
+    password: process.env.DB_PASSWORD || '',
+    name: process.env.DB_NAME || 'banner',
+  },
   jwt: {
     secret: jwtSecret,
-    isDefaultSecret: jwtSecret.trim() === defaultJwtSecret,
+    isDefaultSecret,
     userTtl: process.env.JWT_USER_TTL || '7d',
     adminTtl: process.env.JWT_ADMIN_TTL || '12h',
   },
@@ -67,17 +86,19 @@ const config = {
     secret: process.env.WECHAT_SECRET || '',
   },
   llm: {
-    baseUrl: (process.env.LLM_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
-    apiKey: process.env.LLM_API_KEY || '',
-    model: process.env.LLM_MODEL || 'deepseek-chat',
+    baseUrl: (process.env.LLM_BASE_URL || chat.baseUrl).replace(/\/+$/, ''),
+    // 智能解读复用客服的加密密钥。
+    apiKey: process.env.LLM_API_KEY || chat.apiKey,
+    model: process.env.LLM_MODEL || chat.model,
     timeoutMs: int('LLM_TIMEOUT_MS', 30000),
   },
   seed: {
     adminUsername: process.env.SEED_ADMIN_USERNAME || 'superadmin',
-    adminPassword: process.env.SEED_ADMIN_PASSWORD || 'Admin@123456',
+    adminPassword: process.env.SEED_ADMIN_PASSWORD || '',
     operatorUsername: process.env.SEED_OPERATOR_USERNAME || 'operator',
-    operatorPassword: process.env.SEED_OPERATOR_PASSWORD || 'Operator@123',
+    operatorPassword: process.env.SEED_OPERATOR_PASSWORD || '',
   },
+  chat,
   analytics: {
     tzOffset: int('ANALYTICS_TZ_OFFSET', 8),
     maxRangeDays: 366,

@@ -55,12 +55,12 @@ function mapEvent(body) {
 }
 
 function register(router) {
-  router.post('/api/track', optionalUser, (ctx) => {
+  router.post('/api/track', optionalUser, async (ctx) => {
     const body = asObject(ctx.body || {});
     const mapped = mapEvent(body);
     if (!mapped) return ctx.ok({ tracked: false });
 
-    const eventId = recordEvent(ctx, mapped, body);
+    const eventId = await recordEvent(ctx, mapped, body);
     ctx.ok({ tracked: true, eventId });
   });
 }
