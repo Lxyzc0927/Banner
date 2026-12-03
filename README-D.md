@@ -24,7 +24,7 @@ npm start
 
 - 统一管理后台：<http://127.0.0.1:3000/admin/>
 - 健康检查：<http://127.0.0.1:3000/api/health>
-- 演示账号：`superadmin / Admin@123456`、`operator / Operator@123`
+- 演示账号：`superadmin / <SEED_ADMIN_PASSWORD>`、`operator / <SEED_OPERATOR_PASSWORD>`
 
 ## 目录
 

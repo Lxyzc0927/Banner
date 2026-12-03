@@ -1,12 +1,12 @@
 'use strict';
 
 const { config } = require('../../config');
-const { getMeta } = require('../../db');
+const { getMetaAsync } = require('../../db');
 const { version } = require('../../../../package.json');
 
 function register(router) {
-  router.get('/api/health', (ctx) => {
-    const schemaVersion = getMeta('schema_version', ctx.db);
+  router.get('/api/health', async (ctx) => {
+    const schemaVersion = await getMetaAsync('schema_version', ctx.db);
     ctx.ok({
       status: 'ok',
       service: 'moto-sales-platform',
@@ -15,6 +15,7 @@ function register(router) {
       time: new Date().toISOString(),
       wechatMock: config.wechat.mock,
       llmConfigured: Boolean(config.llm.apiKey),
+      chatConfigured: Boolean(config.chat.apiKey),
     });
   });
 

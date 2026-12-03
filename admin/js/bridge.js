@@ -6,7 +6,7 @@
  *
  * 用法（联调当天）：
  *   浏览器打开  admin/index.html?base=http://<C的IP>:3000
- *   - base 只接受本机/回环/局域网私网地址（公网地址一律忽略），
+ *   - base 只接受当前页面同源地址、本机或局域网私网地址，
  *     避免恶意链接把 Bearer 令牌发到外部服务器。
  *   - 带 base 参数进入真实模式并记到 localStorage；切换到不同地址时
  *     会先清空登录态并弹确认，需重新登录；?real=0 回演示模式。
@@ -23,6 +23,8 @@
 const Bridge = (function () {
   const REAL_KEY = 'admin_real_mode';
   const BASE_KEY = 'admin_base_url';
+  const hostedOrigin = typeof location !== 'undefined' && /^https?:\/\//.test(location.origin)
+    && /^\/admin\/(?:index\.html)?$/.test(location.pathname) ? location.origin : '';
 
   function tip(msg) {
     if (typeof toast === 'function') toast(msg);
@@ -33,7 +35,8 @@ const Bridge = (function () {
     try {
       const p = new URLSearchParams(location.search);
       if (p.has('real')) return p.get('real') !== '0';
-      return localStorage.getItem(REAL_KEY) === '1';
+      const saved = localStorage.getItem(REAL_KEY);
+      return saved === null ? Boolean(hostedOrigin) : saved === '1';
     } catch (e) { return false; }
   }
 
@@ -48,7 +51,7 @@ const Bridge = (function () {
   function useBase(raw, needConfirm) {
     const base = String(raw || '').replace(/\/+$/, '');
     if (!isTrustedApiBase(base)) {
-      tip('地址不在允许范围（仅本机/局域网），已拒绝切换');
+      tip('地址须与当前页面同源，或为本机、局域网地址');
       return false;
     }
     const prev = localStorage.getItem(BASE_KEY) || '';
@@ -67,6 +70,7 @@ const Bridge = (function () {
 
   // 把 URL / localStorage 里的开关与地址应用到 api.js 的配置（API_CONFIG 是对象，属性可改）
   function applyConfig() {
+    if (hostedOrigin) API_CONFIG.baseURL = hostedOrigin;
     try {
       const p = new URLSearchParams(location.search);
       const raw = p.get('base');

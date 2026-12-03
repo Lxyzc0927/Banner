@@ -68,20 +68,16 @@ const API_CONFIG = {
   timeout: 10000
 };
 
-/* ---------- 主机白名单：防止 base 参数把令牌发到任意服务器 ----------
- * 联调地址只会是本机/回环/局域网私网 IP。公网域名或公网 IP 一律拒绝，
- * 这样即便有人构造 admin/index.html?base=https://evil.example 诱导点击，
- * URL 里的地址也不会被用来发带 Authorization 的请求。
- */
+/* 同源部署复用页面的协议、主机和端口，跨源联调仅允许本机或私网。 */
 function isTrustedApiBase(raw) {
   try {
     const s = String(raw || '').trim();
-    if (!s) return false;
-    // 仅允许 http/https，且必须带主机
-    const m = /^(https?):\/\/([^\/:?#]+)(?::\d+)?(?:[\/?#]|$)/i.exec(s);
-    if (!m) return false;
-    const host = m[2].toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return true;
+    if (!/^https?:\/\//i.test(s)) return false;
+    const url = new URL(s);
+    if (url.username || url.password || url.search || url.hash) return false;
+    if (typeof location !== 'undefined' && url.origin === location.origin) return true;
+    const host = url.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return true;
     // IPv4 私网段：10/8、172.16/12、192.168/16
     const ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
     if (ip) {
@@ -335,6 +331,38 @@ const Adapt = {
  *   await Api.upload(file);                // -> { url }，相对地址，展示时拼 baseURL
  *   Api.signups.exportCsv(id);             // 触发浏览器下载 CSV
  */
+// 三种登录方式共用会话版本检查，文件读取期间退出也会使本次尝试失效。
+async function authenticateAdminSession(prepareRequest) {
+  if (!isTrustedApiBase(API_CONFIG.baseURL)) throw new Error('后端地址不在允许范围，已阻止凭据验证');
+  const attempt = Token.newLoginAttempt();
+  const exitVersion = Token.logoutVersion();
+  const { path, options, token } = await prepareRequest();
+  let response;
+  try {
+    response = await fetch(API_CONFIG.baseURL + path, {
+      ...options,
+      signal: AbortSignal.timeout ? AbortSignal.timeout(API_CONFIG.timeout) : undefined,
+    });
+  } catch {
+    throw new Error('无法连接后端，请检查服务地址和网络');
+  }
+  let payload;
+  try { payload = await response.json(); }
+  catch { throw new Error('后端返回格式异常'); }
+  if (!response.ok || payload.code !== API_CONFIG.successCode) {
+    throw new Error(payload.message || '凭据无效、已过期或权限不足');
+  }
+  if (attempt !== Token.loginAttempt() || exitVersion !== Token.logoutVersion()) {
+    throw new Error('登录操作已失效，请重试');
+  }
+  const admin = payload.data?.admin || {};
+  const sessionToken = token || payload.data?.token;
+  if (!sessionToken) throw new Error('后端未返回登录令牌');
+  Token.bump();
+  Token.setSession(sessionToken, admin.role, exitVersion, admin.permissions);
+  return { token: sessionToken, admin };
+}
+
 const Api = {
   async login(username, password) {
     // 在共享存储登记本次尝试：等待响应期间若任一标签页退出（或又发起新登录），
@@ -356,32 +384,25 @@ const Api = {
   async loginWithToken(rawToken) {
     const token = String(rawToken || '').trim();
     if (!token) throw new Error('请粘贴 JWT 访问令牌');
-    if (!isTrustedApiBase(API_CONFIG.baseURL)) throw new Error('后端地址不在允许范围，已阻止令牌验证');
-    const attempt = Token.newLoginAttempt();
-    const exitVersion = Token.logoutVersion();
-    let response;
-    try {
-      response = await fetch(API_CONFIG.baseURL + API.me, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout ? AbortSignal.timeout(API_CONFIG.timeout) : undefined,
-      });
-    } catch {
-      throw new Error('无法连接后端，请检查服务地址和网络');
-    }
-    let payload;
-    try { payload = await response.json(); }
-    catch { throw new Error('后端返回格式异常'); }
-    if (!response.ok || payload.code !== API_CONFIG.successCode) {
-      throw new Error(payload.message || 'JWT 无效、已过期或权限不足');
-    }
-    if (attempt !== Token.loginAttempt() || exitVersion !== Token.logoutVersion()) {
-      throw new Error('登录操作已失效，请重试');
-    }
-    const admin = payload.data?.admin || {};
-    Token.bump();
-    Token.setSession(token, admin.role, exitVersion, admin.permissions);
-    return { token, admin };
+    return authenticateAdminSession(() => ({
+      path: API.me, options: { headers: { Authorization: `Bearer ${token}` } }, token,
+    }));
   },
+
+  async loginWithCredentialFile(file) {
+    return authenticateAdminSession(async () => {
+      if (!file || !file.size) throw new Error('请选择加密凭据文件');
+      if (file.size > 8192) throw new Error('凭据文件大小超过限制');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const encoded = btoa(String.fromCharCode(...bytes));
+      return {
+        path: '/api/auth/admin/credential-login',
+        options: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: encoded }) },
+      };
+    });
+  },
+
+  downloadCredentialFile: () => request('/api/auth/admin/credential', { responseType: 'blob' }),
 
   // 退出登录：换新共享尝试标识使所有标签页的在途登录失效，递增退出版本使旧会话记录失效，
   // 递增会话版本使在途请求失效，再清理 token/角色
@@ -464,6 +485,7 @@ const Api = {
     },
     admins: q => request(API.admins, { query: q, silent: true }),
     addAdmin: a => request(API.admins, { method: 'POST', body: a }),
+    deleteAdmin: (id, confirmationToken) => request(API.admin(id), { method: 'DELETE', body: { confirmationToken } }),
     updateAdmin: (id, a) => request(API.admin(id), { method: 'PUT', body: a }),
     resetAdminPwd: (id, password) => request(API.resetAdminPwd(id), { method: 'POST', body: { password } })
   },

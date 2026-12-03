@@ -17,8 +17,7 @@
     <plate cc="{{plateCc || 0}}" size="l" unit />
     <view class="name">{{bike.name}}</view>
     <view class="price-row">
-      <view class="price"><text class="yen">¥</text><text class="num">{{priceText}}</text></view>
-      <text class="price-tip">厂商指导价</text>
+      <view class="quote">{{priceText}}</view>
     </view>
     <!-- 点任一标签，跳到车型列表并只按这个标签筛选 -->
     <view class="labels">

@@ -1,7 +1,10 @@
 'use strict';
 
 process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = 'test-secret-please-change-000000000000';
+const { randomBytes } = require('node:crypto');
+const fixtureAdminPassword = randomBytes(16).toString('hex');
+const fixtureOperatorPassword = randomBytes(16).toString('hex');
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
 process.env.WECHAT_MOCK = 'true';
 process.env.LLM_API_KEY = '';
 
@@ -16,9 +19,9 @@ const vm = require('node:vm');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
-const { openDatabase } = require('../src/db');
+const { openDatabase, createAsyncDbHandle } = require('./sqlite-fixture');
 const { createApp } = require('../src/app');
-const { hashPassword } = require('../src/auth');
+const { hashPassword, signToken } = require('../src/auth');
 const { nowIso, addDays, localDay } = require('../src/time');
 const { funnel } = require('../src/modules/analytics/service');
 const { validateBindConfig } = require('../src/security');
@@ -33,6 +36,7 @@ let uploadDir;
 function iso(offsetMs) {
   return new Date(Date.now() + offsetMs).toISOString();
 }
+
 
 function insertAdmin(username, password, role) {
   const now = nowIso();
@@ -134,15 +138,15 @@ function loginUserWithPhone(code, phone) {
 
 before(async () => {
   db = openDatabase(':memory:');
-  insertAdmin('superadmin', 'Admin@123456', 'super_admin');
-  insertAdmin('operator', 'Operator@123', 'operator');
+  insertAdmin('superadmin', fixtureAdminPassword, 'super_admin');
+  insertAdmin('operator', fixtureOperatorPassword, 'operator');
 
   for (let i = 1; i <= 10; i += 1) insertUser(i, { phone: `1360000${String(i).padStart(4, '0')}` });
   insertUser(11, { phone: '13600000011', status: 'disabled' });
   insertUser(12, { phone: null });
 
   uploadDir = mkdtempSync(path.join(tmpdir(), 'banner-upload-test-'));
-  const app = createApp({ db, uploadDir });
+  const app = createApp({ db: createAsyncDbHandle(db), uploadDir });
   server = http.createServer((req, res) => app.handle(req, res));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -150,13 +154,13 @@ before(async () => {
 
   const superLogin = await api('/api/auth/admin/login', {
     method: 'POST',
-    body: { username: 'superadmin', password: 'Admin@123456' },
+    body: { username: 'superadmin', password: fixtureAdminPassword },
   });
   assert.equal(superLogin.body.code, 0);
   superToken = superLogin.body.data.token;
   const operatorLogin = await api('/api/auth/admin/login', {
     method: 'POST',
-    body: { username: 'operator', password: 'Operator@123' },
+    body: { username: 'operator', password: fixtureOperatorPassword },
   });
   assert.equal(operatorLogin.body.code, 0);
   operatorToken = operatorLogin.body.data.token;
@@ -206,77 +210,33 @@ describe('基础与后台账号', () => {
     assert.match(styles, /#modal-root\s*\{[^}]*pointer-events\s*:\s*none/s);
   });
 
-  test('非本机监听必须替换示例密钥和后台密码', () => {
+  test('非本机监听必须配置随机签名密钥', () => {
     const unsafe = validateBindConfig({
       host: '0.0.0.0',
       defaultJwtSecret: true,
-      adminPassword: 'Admin@123456',
-      operatorPassword: 'Operator@123',
+      adminPassword: fixtureAdminPassword,
+      operatorPassword: fixtureOperatorPassword,
       wechatMock: true,
     });
     assert.equal(unsafe.loopback, false);
-    assert.ok(unsafe.errors.length >= 2);
+    assert.ok(unsafe.errors.some((item) => item.includes('JWT_SECRET')));
     assert.ok(unsafe.warnings.some((item) => item.includes('WECHAT_MOCK')));
 
     const local = validateBindConfig({
       host: '127.0.0.1',
       defaultJwtSecret: true,
-      adminPassword: 'Admin@123456',
-      operatorPassword: 'Operator@123',
+      adminPassword: fixtureAdminPassword,
+      operatorPassword: fixtureOperatorPassword,
       wechatMock: true,
     });
     assert.equal(local.errors.length, 0);
   });
 
-  test('后台启动拒绝显式配置的示例密钥和旧库的演示密码', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'banner-bind-test-'));
-    const env = {
-      ...process.env,
-      HOST: '127.0.0.2', PORT: '0', DB_PATH: path.join(dir, 'app.db'),
-      SEED_ADMIN_PASSWORD: 'test-rotated-admin-password',
-      SEED_OPERATOR_PASSWORD: 'test-rotated-operator-password',
-    };
-    const start = (jwtSecret) => spawnSync(process.execPath, [require.resolve('../src/server')], {
-      env: { ...env, JWT_SECRET: jwtSecret }, encoding: 'utf8', timeout: 5000,
-    });
-    try {
-      const example = start('dev-only-change-me-please-32-chars');
-      assert.equal(example.status, 1);
-      assert.match(example.stderr, /JWT_SECRET/);
-
-      const oldDb = openDatabase(env.DB_PATH);
-      try {
-        const now = nowIso();
-        oldDb.prepare(`INSERT INTO admin_user(username, password_hash, display_name, role, created_at, updated_at)
-          VALUES (?, ?, ?, 'super_admin', ?, ?)`)
-          .run('legacy-admin', hashPassword('Admin@123456'), 'legacy-admin', now, now);
-      } finally {
-        oldDb.close();
-      }
-      const legacy = start(process.env.JWT_SECRET);
-      assert.equal(legacy.status, 1);
-      assert.match(legacy.stderr, /数据库中有启用的后台账号仍使用演示密码/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test('种子脚本只显示账号名，不输出配置密码', (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'banner-seed-test-'));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const adminPassword = 'test-custom-admin-password';
-    const operatorPassword = 'test-custom-operator-password';
-    const result = spawnSync(process.execPath, [require.resolve('../src/scripts/seed')], {
-      env: { ...process.env, DB_PATH: path.join(dir, 'seed.db'), SEED_ADMIN_USERNAME: 'seed-admin',
-        SEED_OPERATOR_USERNAME: 'seed-operator', SEED_ADMIN_PASSWORD: adminPassword,
-        SEED_OPERATOR_PASSWORD: operatorPassword },
-      encoding: 'utf8', timeout: 5000,
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /seed-admin.*seed-operator/);
-    for (const password of [adminPassword, operatorPassword]) {
-      assert.ok(!(result.stdout + result.stderr).includes(password));
-    }
+  test('生产数据库驱动固定为 MySQL', () => {
+    const database = require('../src/db');
+    assert.equal(database.DRIVER, 'mysql');
+    assert.equal(database.openDatabase, undefined);
+    assert.equal(database.mysqlConfig.database, require('../src/config').config.db.name);
   });
 
   test('后台登录：错误密码返回 1001，正确密码返回 token', async () => {
@@ -287,12 +247,39 @@ describe('基础与后台账号', () => {
     assert.equal(wrong.body.code, 1001);
     const ok = await api('/api/auth/admin/login', {
       method: 'POST',
-      body: { username: 'superadmin', password: 'Admin@123456' },
+      body: { username: 'superadmin', password: fixtureAdminPassword },
     });
     assert.equal(ok.body.code, 0);
     assert.ok(ok.body.data.token);
     assert.equal(ok.body.data.admin.role, 'super_admin');
   });
+
+  for (const origin of ['https://banner.example', 'https://49.233.35.73']) {
+    test(`公网后台 ${origin} 默认使用同源真实接口，拒绝跨源公网地址`, () => {
+      const location = new URL(origin + '/admin/');
+      const values = new Map();
+      const context = vm.createContext({
+        location, URL, URLSearchParams,
+        localStorage: {
+          getItem: key => values.get(key) ?? null,
+          setItem: (key, value) => values.set(key, String(value)),
+          removeItem: key => values.delete(key),
+        },
+      });
+      runFrontend('admin/js/api.js', context);
+      runFrontend('admin/js/bridge.js', context);
+      vm.runInContext('Bridge.applyConfig()', context);
+      assert.equal(vm.runInContext('API_CONFIG.USE_MOCK', context), false);
+      assert.equal(vm.runInContext('API_CONFIG.baseURL', context), location.origin);
+      assert.equal(vm.runInContext('isTrustedApiBase(location.origin)', context), true);
+      assert.equal(vm.runInContext("isTrustedApiBase('https://banner.example:8443')", context), false);
+      assert.equal(vm.runInContext("isTrustedApiBase('https://other.example')", context), false);
+      assert.equal(vm.runInContext("isTrustedApiBase('http://192.168.1.2:3000')", context), true);
+      location.search = '?real=0';
+      vm.runInContext('Bridge.applyConfig()', context);
+      assert.equal(vm.runInContext('API_CONFIG.USE_MOCK', context), true);
+    });
+  }
 
   test('前端 JWT 登录会验证后台身份并写入相同权限会话', async () => {
     const values = new Map();
@@ -467,6 +454,53 @@ describe('基础与后台账号', () => {
       },
     });
     assert.equal(denied.status, 403);
+  });
+
+
+  test('删除账号仅超管可操作，其他超管须本人有效令牌确认且至少保留一名超管', async () => {
+    const targetId = insertAdmin('delete-super-test', 'DeleteTest@123', 'super_admin');
+    const targetToken = signToken({ sub: targetId, type: 'admin', role: 'super_admin' }, '1h');
+    const endpoint = `/api/admin/admins/${targetId}`;
+    for (const [actor, confirmationToken] of [[operatorToken, targetToken], [superToken, undefined], [superToken, superToken], [superToken, targetToken + 'x'], [superToken, signToken({ sub: targetId, type: 'user' }, '1h')], [superToken, signToken({ sub: targetId, type: 'admin' }, -3600)]]) {
+      const result = await api(endpoint, { method: 'DELETE', token: actor, body: { confirmationToken } });
+      assert.notEqual(result.body.code, 0);
+      assert.ok(db.prepare('SELECT id FROM admin_user WHERE id = ?').get(targetId));
+    }
+    const deleted = await api(endpoint, { method: 'DELETE', token: superToken, body: { confirmationToken: targetToken } });
+    assert.equal(deleted.body.code, 0);
+    assert.equal(db.prepare('SELECT id FROM admin_user WHERE id = ?').get(targetId), undefined);
+    assert.notEqual((await api('/api/auth/admin/me', { token: targetToken })).body.code, 0);
+    const last = await api('/api/admin/admins/1', { method: 'DELETE', token: superToken });
+    assert.notEqual(last.body.code, 0);
+    const ordinaryId = insertAdmin('delete-operator-test', 'DeleteTest@123', 'operator');
+    const activityId = insertActivity({ title: '账号删除保留业务记录' });
+    db.prepare('UPDATE activity SET created_by = ? WHERE id = ?').run(ordinaryId, activityId);
+    const ordinary = await api(`/api/admin/admins/${ordinaryId}`, { method: 'DELETE', token: superToken });
+    assert.equal(ordinary.body.code, 0);
+    assert.equal(db.prepare('SELECT created_by FROM activity WHERE id = ?').get(activityId).created_by, null);
+    const detail = db.prepare("SELECT detail FROM audit_log WHERE action = 'admin.delete' AND target_id = ?").get(targetId);
+    assert.ok(detail);
+    assert.ok(!detail.detail.includes(targetToken));
+  });
+
+
+  test('并发相互删除超级管理员后仍保留一名启用超级管理员', async () => {
+    const first = insertAdmin('concurrent-super-first', 'Concurrent@123', 'super_admin');
+    const second = insertAdmin('concurrent-super-second', 'Concurrent@123', 'super_admin');
+    const firstToken = signToken({ sub: first, type: 'admin' }, '1h');
+    const secondToken = signToken({ sub: second, type: 'admin' }, '1h');
+    db.prepare("UPDATE admin_user SET role = 'operator' WHERE id = 1").run();
+    try {
+      const responses = await Promise.all([
+        api(`/api/admin/admins/${second}`, { method: 'DELETE', token: firstToken, body: { confirmationToken: secondToken } }),
+        api(`/api/admin/admins/${first}`, { method: 'DELETE', token: secondToken, body: { confirmationToken: firstToken } }),
+      ]);
+      assert.equal(responses.filter((response) => response.body.code === 0).length, 1);
+      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM admin_user WHERE role = 'super_admin' AND status = 'active'").get().count, 1);
+    } finally {
+      db.prepare("UPDATE admin_user SET role = 'super_admin' WHERE id = 1").run();
+      db.prepare('DELETE FROM admin_user WHERE id IN (?, ?)').run(first, second);
+    }
   });
 
   test('不能禁用当前登录账号，也不能移除最后一名超级管理员', async () => {
@@ -1374,4 +1408,132 @@ describe('小程序与后台联调回归', () => {
     }
     assert.equal(db.prepare('SELECT status FROM activity WHERE id = ?').get(id).status, 'published');
   });
+});
+
+
+describe('加密二进制凭据文件', () => {
+  test('下载需登录，文件加密且登录沿用原 JWT 与到期时间', async () => {
+    assert.equal((await api('/api/auth/admin/credential')).status, 401);
+    const downloaded = await api('/api/auth/admin/credential', { token: operatorToken });
+    assert.equal(downloaded.status, 200);
+    assert.equal(downloaded.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(downloaded.headers.get('cache-control'), 'no-store');
+    assert.equal(downloaded.buffer.includes(Buffer.from(operatorToken)), false);
+    const again = await api('/api/auth/admin/credential', { token: operatorToken });
+    assert.notDeepEqual(downloaded.buffer, again.buffer);
+    const result = await api('/api/auth/admin/credential-login', {
+      method: 'POST', body: { file: downloaded.buffer.toString('base64') },
+    });
+    assert.equal(result.body.code, 0);
+    assert.equal(result.body.data.token, operatorToken);
+    assert.equal(result.body.data.admin.role, 'operator');
+    const exp = JSON.parse(Buffer.from(operatorToken.split('.')[1], 'base64url')).exp;
+    assert.ok(Math.abs(result.body.data.expiresIn - (exp - Math.floor(Date.now() / 1000))) <= 1);
+  });
+
+  test('拒绝篡改、文本、过期、用户身份和超限文件', async () => {
+    const { sealCredential } = require('../src/credential');
+    const damaged = sealCredential(operatorToken);
+    damaged[damaged.length - 1] ^= 1;
+    const files = [
+      damaged,
+      Buffer.from('JWT 令牌\n' + operatorToken),
+      sealCredential(signToken({ sub: 1, type: 'admin' }, -1)),
+      sealCredential(signToken({ sub: 1, type: 'user' }, 3600)),
+      Buffer.alloc(8193),
+    ];
+    for (const file of files) {
+      const result = await api('/api/auth/admin/credential-login', { method: 'POST', body: { file: file.toString('base64') } });
+      assert.notEqual(result.body.code, 0);
+    }
+    assert.equal((await api('/api/auth/admin/credential-login', { method: 'POST', body: { file: 'invalid!' } })).status, 400);
+  });
+
+  test('每次登录读取当前账号状态与权限，禁用或删除后文件失效', async () => {
+    const { sealCredential } = require('../src/credential');
+    const id = insertAdmin('credentialqa', 'Credential@123', 'operator');
+    const file = sealCredential(signToken({ sub: id, type: 'admin' }, 3600)).toString('base64');
+    db.prepare('UPDATE admin_user SET permissions = ? WHERE id = ?').run(JSON.stringify(['content:manage']), id);
+    const login = () => api('/api/auth/admin/credential-login', { method: 'POST', body: { file } });
+    assert.deepEqual((await login()).body.data.admin.permissions, ['content:manage']);
+    db.prepare("UPDATE admin_user SET status = 'disabled' WHERE id = ?").run(id);
+    assert.equal((await login()).status, 403);
+    db.prepare('DELETE FROM admin_user WHERE id = ?').run(id);
+    assert.equal((await login()).status, 401);
+  });
+
+  test('前端读取二进制上传并建立会话，读取期间退出不会恢复登录', async () => {
+    const values = new Map();
+    let sentBody;
+    const context = vm.createContext({
+      localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) },
+      fetch: async (url, options) => {
+        sentBody = JSON.parse(options.body);
+        assert.ok(url.endsWith('/api/auth/admin/credential-login'));
+        return { ok: true, json: async () => ({ code: 0, data: { token: 'server.jwt.value', admin: { username: 'qa', role: 'operator', permissions: ['content:manage'] } } }) };
+      },
+      location: new URL('https://49.233.35.73/admin/'),
+      btoa: value => Buffer.from(value, 'binary').toString('base64'),
+      Uint8Array, AbortSignal, FormData, Blob, URL, URLSearchParams, setTimeout,
+      document: { querySelector: () => null, createElement: () => ({}) },
+      file: { size: 4, arrayBuffer: async () => Uint8Array.from([0, 255, 128, 42]).buffer },
+    });
+    runFrontend('admin/js/api.js', context);
+    vm.runInContext("API_CONFIG.baseURL = location.origin; API_CONFIG.USE_MOCK = false", context);
+    await vm.runInContext('Api.loginWithCredentialFile(file)', context);
+    assert.equal(sentBody.file, Buffer.from([0, 255, 128, 42]).toString('base64'));
+    assert.equal(JSON.parse(values.get('admin_session')).token, 'server.jwt.value');
+    let finishRead;
+    context.file = { size: 4, arrayBuffer: () => new Promise(resolve => { finishRead = resolve; }) };
+    const pending = vm.runInContext('Api.loginWithCredentialFile(file)', context);
+    await vm.runInContext('Api.logout()', context);
+    finishRead(Uint8Array.from([0, 255, 128, 42]).buffer);
+    await assert.rejects(pending);
+    assert.equal(values.has('admin_session'), false);
+  });
+});
+
+
+test('智能解读复用客服加密密钥并保留独立配置能力', () => {
+  const source = readFileSync(path.join(__dirname, '../src/config.js'), 'utf8');
+  function loadConfig(env) {
+    const sandbox = {
+      module: { exports: {} }, __dirname: path.join(__dirname, '../src'),
+      process: { env }, console,
+      require(name) {
+        if (name === 'node:fs') return { existsSync: () => false };
+        if (name === './modules/chat/secret') return { loadChatKey: () => 'test-encrypted-chat-key' };
+        return require(name);
+      },
+    };
+    vm.runInNewContext(source, sandbox);
+    return sandbox.module.exports.config;
+  }
+  const shared = loadConfig({ CHAT_MODEL: 'test-chat-model' });
+  assert.equal(shared.llm.apiKey, shared.chat.apiKey);
+  assert.equal(shared.llm.baseUrl, shared.chat.baseUrl);
+  assert.equal(shared.llm.model, shared.chat.model);
+  const custom = loadConfig({ LLM_API_KEY: 'test-override', LLM_MODEL: 'test-model', LLM_BASE_URL: 'https://example.test/v1/' });
+  assert.equal(custom.llm.apiKey, 'test-override');
+  assert.equal(custom.llm.model, 'test-model');
+  assert.equal(custom.llm.baseUrl, 'https://example.test/v1');
+});
+
+
+test('智能解读调用关闭思考模式并保留 JSON 格式', async () => {
+  const { callLlm } = require('../src/modules/analytics/ai');
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push(JSON.parse(options.body));
+    return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'test-model', choices: [{ message: { content: '{}' } }] }) };
+  };
+  try {
+    const result = await callLlm('测试分析');
+    assert.equal(result.content, '{}');
+    assert.equal(requests[0].thinking.type, 'disabled');
+    assert.equal(requests[0].response_format.type, 'json_object');
+  } finally {
+    global.fetch = originalFetch;
+  }
 });

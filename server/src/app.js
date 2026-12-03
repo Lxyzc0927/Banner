@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { config } = require('./config');
-const { getDb } = require('./db');
+const { createDbHandle } = require('./db');
 const { Router, createContext } = require('./http');
 const { ApiError, errors, CODES } = require('./errors');
 const { randomId } = require('./auth');
@@ -132,7 +132,7 @@ async function sendUpload(req, res, pathname, uploadDir) {
   }
 }
 
-function createApp({ db = getDb(), adminDir = config.adminDir, uploadDir = config.uploadDir } = {}) {
+function createApp({ db = createDbHandle(), adminDir = config.adminDir, uploadDir = config.uploadDir } = {}) {
   const router = new Router();
   const modules = loadRoutes(router);
 
@@ -245,7 +245,7 @@ function sendError(res, error, requestId) {
   res.end(body);
 }
 
-function startServer({ port = config.port, host = config.host, db = getDb(), adminDir = config.adminDir, uploadDir = config.uploadDir } = {}) {
+function startServer({ port = config.port, host = config.host, db = createDbHandle(), adminDir = config.adminDir, uploadDir = config.uploadDir } = {}) {
   const app = createApp({ db, adminDir, uploadDir });
   const server = http.createServer((req, res) => {
     app.handle(req, res).catch((error) => {

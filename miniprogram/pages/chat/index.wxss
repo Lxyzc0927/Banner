@@ -14,7 +14,7 @@
 .rec { display: flex; align-items: center; gap: 20rpx; min-height: 112rpx; border-bottom: 1px solid var(--line); }
 .rec.pressed { background: var(--paper-2); }
 .rec-name { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rec-price { font-size: 34rpx; flex-shrink: 0; }
+.rec-price { font-size: 24rpx; max-width: 48%; text-align: right; }
 .yen { font-size: 24rpx; font-weight: 600; margin-right: 2rpx; }
 .retry { display: flex; align-items: center; min-height: 88rpx; font-size: 26rpx; font-weight: 600; color: var(--red); text-decoration: underline; }
 

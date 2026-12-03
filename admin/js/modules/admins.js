@@ -33,6 +33,7 @@ const AdminsPage = (() => {
       if (!button) return;
       const admin = button.dataset.admin ? JSON.parse(decodeURIComponent(button.dataset.admin)) : null;
       if (button.dataset.action === 'edit') openForm(root, admin);
+      if (button.dataset.action === 'delete') deleteAdmin(root, admin);
       if (button.dataset.action === 'password') resetPassword(root, Number(button.dataset.id));
     });
     await load(root);
@@ -57,7 +58,7 @@ const AdminsPage = (() => {
               ? preset.label
               : admin.roleLabel || (admin.role === 'operator' || admin.rawRole === 'operator' ? '运营管理员' : admin.role || '演示账号');
           const status = admin.status === 'active' ? '启用' : admin.status === 'disabled' ? '禁用' : admin.status;
-          return `<tr><td><div class="cell-title"><span class="avatar-sm">${escape((admin.displayName || admin.name || '管').slice(0, 1))}</span><div><strong>${escape(admin.displayName || admin.name || '管理员')}</strong><small class="mono">${escape(admin.username || '')}</small></div></div></td><td><div>${escape(role)}</div><small class="muted">${escape(permissionSummary(admin.permissions))}</small></td><td><span class="tag ${status === '启用' ? 'tag-on' : 'tag-off'}">${escape(status)}</span></td><td>${formatTime(admin.lastLoginAt)}</td><td>${formatTime(admin.createdAt, false)}</td><td><div class="row-actions">${canWrite ? `<button class="small" data-action="edit" data-admin="${packed}">编辑权限</button>${Bridge.isReal() ? `<button class="small" data-action="password" data-id="${admin.id}">重置密码</button>` : ''}` : '—'}</div></td></tr>`;
+          return `<tr><td><div class="cell-title"><span class="avatar-sm">${escape((admin.displayName || admin.name || '管').slice(0, 1))}</span><div><strong>${escape(admin.displayName || admin.name || '管理员')}</strong><small class="mono">${escape(admin.username || '')}</small></div></div></td><td><div>${escape(role)}</div><small class="muted">${escape(permissionSummary(admin.permissions))}</small></td><td><span class="tag ${status === '启用' ? 'tag-on' : 'tag-off'}">${escape(status)}</span></td><td>${formatTime(admin.lastLoginAt)}</td><td>${formatTime(admin.createdAt, false)}</td><td><div class="row-actions">${canWrite ? `<button class="small" data-action="edit" data-admin="${packed}">编辑权限</button>${Bridge.isReal() ? `<button class="small" data-action="password" data-id="${admin.id}">重置密码</button><button class="small danger" data-action="delete" data-admin="${packed}">删除</button>` : ''}` : '—'}</div></td></tr>`;
         }).join('');
         table.innerHTML = `<div class="table-wrap"><table><thead><tr><th>账号</th><th>权限</th><th>状态</th><th>最近登录</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`;
       }
@@ -102,6 +103,29 @@ const AdminsPage = (() => {
         modal.close(); await load(root);
       } catch (error) { const box = form.querySelector('#admin-form-error'); box.textContent = error.message; box.classList.remove('hidden'); }
       finally { submit.disabled = false; }
+    });
+  }
+
+  function deleteAdmin(root, admin) {
+    const isSuper = admin.role === 'super_admin' || admin.rawRole === 'super_admin';
+    const modal = openModal({ title: '删除后台账号', body: `<form id="delete-admin-form"><p>确认删除账号 ${escape(admin.username)}？</p>${isSuper ? '<label class="field"><span>对方的 JWT 确认令牌</span><input name="confirmationToken" type="password" autocomplete="off" placeholder="删除其他超级管理员时必填"></label><p class="form-hint">请向对方获取有效 JWT 令牌。系统至少保留一名启用的超级管理员。</p>' : ''}<p class="form-error hidden" id="delete-admin-error"></p><div class="modal-foot"><button type="button" class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" type="submit">确认删除</button></div></form>` });
+    modal.root.querySelector('#delete-admin-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        await Api.users.deleteAdmin(admin.id, new FormData(form).get('confirmationToken') || undefined);
+        form.reset();
+        modal.close();
+        toast('账号已删除', 'success');
+        await Api.me();
+        await load(root);
+      } catch (error) {
+        const box = form.querySelector('#delete-admin-error');
+        box.textContent = error.message;
+        box.classList.remove('hidden');
+      } finally { submit.disabled = false; }
     });
   }
 

@@ -1,7 +1,7 @@
 /*
  * 接口清单：路径与参数见 miniprogram/README.md。
  * 登录、手机号、活动、报名按 D 模块（origin/feature/lumenh26）实际接口；
- * 首页、车型和收藏支持真实后端；智能客服当前用 mock 演示。
+ * 首页、车型、收藏与智能客服支持真实后端。
  * 分页参数统一为 page / pageSize，返回 { list, total, page, pageSize }。
  */
 const request = require('../utils/request')

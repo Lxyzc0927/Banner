@@ -11,6 +11,13 @@ function priceFromFen(value) {
   return price(yuan) + (fraction === '00' ? '' : '.' + fraction)
 }
 
+function bikePrice(bike) {
+  const officialQuote = bike && (bike.officialQuote || String(bike.desc || '').match(/^官方报价：([^\n]+)$/m)?.[1])
+  if (officialQuote) return officialQuote
+  if (bike && Number(bike.price) > 0) return `¥${priceFromFen(bike.price)}`
+  return bike && bike.desc === undefined && bike.officialQuote === undefined ? '报价见详情' : '暂无官方报价'
+}
+
 function percent(part, total) {
   if (!total) return 0
   return Math.min(100, Math.round(part / total * 100))
@@ -57,4 +64,4 @@ function dateParts(text) {
   return { month: Number(m[1]), day: m[2], time: m[3] || '' }
 }
 
-module.exports = { price, priceFromFen, percent, displacement, tier, tierByKey, TIERS, ccOfName, dateTime, dateParts }
+module.exports = { price, priceFromFen, bikePrice, percent, displacement, tier, tierByKey, TIERS, ccOfName, dateTime, dateParts }

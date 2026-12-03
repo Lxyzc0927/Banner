@@ -2,7 +2,8 @@
 
 const { config } = require('../../config');
 const { nowIso } = require('../../time');
-const { compare, pct, round } = require('./service');
+const { pct, round } = require('./service');
+const asyncService = require('./service-async');
 
 const PROMPT_VERSION = 'v1.0';
 
@@ -252,6 +253,8 @@ async function callLlm(prompt) {
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: prompt },
     ],
+    // 与客服保持一致，关闭思考模式以确保响应正文返回结构化解读。
+    thinking: { type: 'disabled' },
     temperature: 0.2,
     max_tokens: 1400,
     response_format: { type: 'json_object' },
@@ -293,8 +296,8 @@ async function callLlm(prompt) {
 }
 
 async function generateInsight(db, range, { question = '', adminId = null } = {}) {
-  const bundle = require('./service').summary(db, range);
-  bundle.compare = compare(db, range);
+  const bundle = await asyncService.summary(db, range);
+  bundle.compare = await asyncService.compare(db, range);
   const fallback = fallbackInsight(bundle);
   let insight = fallback;
   let source = 'fallback';
@@ -338,7 +341,7 @@ async function generateInsight(db, range, { question = '', adminId = null } = {}
     fallbackReason,
     promptVersion: PROMPT_VERSION,
   };
-  const info = db
+  const info = await (db
     .prepare(
       `INSERT INTO ai_insight(range_from, range_to, source, model, prompt_version, summary, payload, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -353,8 +356,8 @@ async function generateInsight(db, range, { question = '', adminId = null } = {}
       JSON.stringify(payload),
       adminId,
       createdAt,
-    );
-  const row = db.prepare('SELECT * FROM ai_insight WHERE id = ?').get(Number(info.lastInsertRowid));
+    ));
+  const row = await (db.prepare('SELECT * FROM ai_insight WHERE id = ?').get(Number(info.lastInsertRowid)));
   return {
     id: row.id,
     range: { from: row.range_from, to: row.range_to },

@@ -10,7 +10,7 @@ Component({
   observers: {
     bike(b) {
       const plateCc = format.displacement(b && b.cc)
-      this.setData({ priceText: format.priceFromFen(b && b.price), tierLabel: format.tier(plateCc).label, plateCc })
+      this.setData({ priceText: format.bikePrice(b), tierLabel: format.tier(plateCc).label, plateCc })
     }
   },
   methods: {

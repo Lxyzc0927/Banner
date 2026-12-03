@@ -52,7 +52,7 @@ Page({
 
     api.chat({ sessionId: this.sessionId, messages: history }).then(res => {
       const bikes = (res.bikes || []).map(b => Object.assign({}, b, {
-        priceText: format.priceFromFen(b.price),
+        priceText: format.bikePrice(b),
         cc: format.displacement(b.cc) || format.ccOfName(b.name)
       }))
       this.replacePending(pending.id, msg('assistant', res.reply, { bikes }))
