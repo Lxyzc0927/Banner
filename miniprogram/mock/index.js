@@ -102,6 +102,10 @@ const routes = [
 
   ['GET', /^\/api\/bikes$/, false, q => {
     const kw = String(q.keyword || '').trim().toLowerCase()
+    const ccBand = q.ccBand == null || q.ccBand === '' ? null : Number(q.ccBand)
+    if (ccBand !== null && (!Number.isSafeInteger(ccBand) || ccBand < 0 || ccBand % 100 !== 0)) {
+      return fail(400, '排量区间起点必须是 100 的倍数')
+    }
     const min = priceParam(q.minPrice)
     const max = priceParam(q.maxPrice)
     if ((min != null && (!Number.isFinite(min) || min < 0)) || (max != null && (!Number.isFinite(max) || max < 0)) || (min != null && max != null && min > max)) {
@@ -113,6 +117,7 @@ const routes = [
     const list = onlineBikes().filter(b =>
       (!kw || b.name.toLowerCase().indexOf(kw) > -1 || b.category.toLowerCase().indexOf(kw) > -1) &&
       (!Number(q.cc) || b.cc === Number(q.cc)) &&
+      (ccBand === null || (b.cc > 0 && b.cc >= ccBand && b.cc < ccBand + 100)) &&
       (!q.category || b.category === q.category) &&
       tierOk(b) &&
       tags.every(t => b.tags.indexOf(t) > -1) &&
