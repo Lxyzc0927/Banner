@@ -1132,6 +1132,47 @@ describe('内容初始化、上传与展示', () => {
     assert.equal((await api(detailPath, { token })).body.data.favorited, true);
     assert.equal((await api(favoritePath, { method: 'DELETE', token })).body.data.favorited, false);
   });
+
+  test('实际排量、人民币报价、跨币种价格筛选与全局分页排序', async (t) => {
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    t.mock.method(globalThis, 'fetch', (url, options) => {
+      if (url !== 'https://api.frankfurter.dev/v2/rates?base=CNY') return originalFetch(url, options);
+      requests += 1;
+      return Promise.resolve(Response.json([
+        { base: 'CNY', quote: 'USD', rate: 0.125, date: '2026-12-03' },
+        { base: 'CNY', quote: 'JPY', rate: 25, date: '2026-12-03' },
+      ]));
+    });
+    const create = async (name, cc, quote, status = 1) => {
+      const result = await api('/api/admin/bikes', { method: 'POST', token: operatorToken, body: {
+        name, category: '汇率回归', cc, price: 0, status, desc: quote && '官方报价：' + quote,
+      } });
+      assert.equal(result.body.code, 0);
+    };
+    await create('外币 A', 399, '美国 · USD 5,299（基础 MSRP）');
+    await create('外币 B', 399, '日本 · JPY 659,000（含税）');
+    await create('暂无报价', 471, undefined);
+    await create('已下架', 421, undefined, 0);
+
+    const read = async (route) => (await api(route)).body.data;
+    const { displacements } = await read('/api/bikes/filters');
+    assert.deepEqual(displacements.filter((cc) => cc >= 399), [399, 471]);
+    const base = '/api/bikes?category=' + encodeURIComponent('汇率回归');
+    assert.equal((await read(base + '&cc=399')).total, 2);
+    const low = await read(base + '&sort=price_asc&pageSize=1');
+    assert.equal(low.total, 3);
+    assert.equal(low.list[0].priceCny, 2636000);
+    assert.equal(low.list[0].exchangeRateDate, '2026-12-03');
+    assert.equal((await read(base + '&sort=price_asc&pageSize=1&page=2')).list[0].priceCny, 4239200);
+    const high = await read(base + '&sort=price_desc');
+    assert.deepEqual(high.list.map((bike) => bike.priceCny), [4239200, 2636000, null]);
+    assert.equal((await read(base + '&minPrice=26000&maxPrice=27000')).total, 1);
+    const detail = await read('/api/bikes/' + low.list[0].id);
+    const { bikePrice } = require('../../miniprogram/utils/format');
+    assert.equal(bikePrice(detail), '¥26,360（JPY 659,000）');
+    assert.equal(requests, 1);
+  });
 });
 
 function runFrontend(file, context, transform = source => source) {

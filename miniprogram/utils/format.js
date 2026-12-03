@@ -13,7 +13,13 @@ function priceFromFen(value) {
 
 function bikePrice(bike) {
   const officialQuote = bike && (bike.officialQuote || String(bike.desc || '').match(/^官方报价：([^\n]+)$/m)?.[1])
-  if (officialQuote) return officialQuote
+  if (bike && Number(bike.priceCny) > 0) {
+    const original = bike.priceCurrency ? `（${bike.priceCurrency} ${bike.originalPrice}）` : ''
+    return `¥${priceFromFen(bike.priceCny)}${original}`
+  }
+  if (officialQuote) {
+    return bike && bike.priceCurrency ? `待折算（${bike.priceCurrency} ${bike.originalPrice}）` : officialQuote
+  }
   if (bike && Number(bike.price) > 0) return `¥${priceFromFen(bike.price)}`
   return bike && bike.desc === undefined && bike.officialQuote === undefined ? '报价见详情' : '暂无官方报价'
 }

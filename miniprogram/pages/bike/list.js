@@ -4,7 +4,7 @@ const list = require('../../utils/list')
 const track = require('../../utils/track')
 const bikeFilter = require('../../utils/bike-filter')
 
-const CC_OPTIONS = [{ label: '全部', value: 0 }].concat([150, 250, 300, 400, 500].map(v => ({ label: String(v), value: v, color: format.tier(v).color })))
+const ALL_CC = { label: '全部', value: 0 }
 
 const SORT_OPTIONS = [
   { label: '综合', value: '' },
@@ -50,7 +50,7 @@ Page({
   data: Object.assign(list.initialState(), {
     keyword: '',
     cc: 0,
-    ccOptions: CC_OPTIONS,
+    ccOptions: [ALL_CC],
     sort: '',
     sortOptions: SORT_OPTIONS,
     minPrice: '',
@@ -76,7 +76,6 @@ Page({
   },
   onShow() {
     track('view', { module: 'bike' })
-    api.getBikeFilters().then(o => { this._options = o }, () => {})
     // 从车型详情点标签跳来：只按这个标签筛选
     const f = bikeFilter.take()
     if (f) {
@@ -89,9 +88,24 @@ Page({
       wx.pageScrollTo({ scrollTop: 0, duration: 0 })
       track('bike_tag_filter', Object.assign({ source: 'detail' }, f))
     }
+    this.loadFilterOptions()
     this.refresh()
   },
-  onPullDownRefresh() { this.refresh().then(() => wx.stopPullDownRefresh()) },
+  loadFilterOptions() {
+    return api.getBikeFilters().then(o => {
+      this._options = o
+      const ccOptions = [ALL_CC].concat((o.displacements || []).map(value => ({
+        label: String(value), value, color: format.tier(value).color
+      })))
+      if (ccOptions.some(option => option.value === this.data.cc)) {
+        this.setData({ ccOptions })
+      } else {
+        this.setData({ ccOptions, cc: 0 })
+        return this.refresh()
+      }
+    }, () => {})
+  },
+  onPullDownRefresh() { Promise.all([this.loadFilterOptions(), this.refresh()]).then(() => wx.stopPullDownRefresh()) },
   onReachBottom() { this.loadMore() },
   onUnload() { clearTimeout(this._timer); clearTimeout(this._previewTimer) },
 
@@ -127,7 +141,7 @@ Page({
     this.refresh()
   },
   onCc(e) {
-    const cc = e.currentTarget.dataset.value
+    const cc = Number(e.currentTarget.dataset.value)
     if (cc === this.data.cc) return
     this.setData({ cc })
     this.refresh()
@@ -250,6 +264,7 @@ Page({
     this.refresh()
   },
   onRetry() {
+    this.loadFilterOptions()
     if (this.data.list.length) this.loadMore()
     else this.refresh()
   }

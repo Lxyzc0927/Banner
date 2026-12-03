@@ -68,7 +68,7 @@
         class="preset {{(priceText === item.label) || (item.key === 'all' && !priceText) ? 'on' : ''}}"
         hover-class="pressed" data-key="{{item.key}}" bindtap="onPreset">{{item.label}}</view>
     </view>
-    <view class="custom-label">自定义区间（元）</view>
+    <view class="custom-label">自定义区间（人民币元）</view>
     <view class="custom">
       <input class="price-input num {{draft.error ? 'invalid' : ''}}" type="number" value="{{draft.min}}" placeholder="最低价" placeholder-class="ph" maxlength="7" bindinput="onDraftMin" />
       <view class="dash"></view>
