@@ -92,7 +92,15 @@ function register(router) {
       .prepare("SELECT * FROM bike WHERE status = 1 ORDER BY sort ASC, id ASC LIMIT 4")
       .all()))
       .map(bikeBrief);
-    ctx.ok({ banners, news, hotBikes: await withBikePrices(hotBikes) });
+    const now = nowIso();
+    const recentActivities = (await ctx.db.prepare(
+      `SELECT id, title, cover, location, start_at
+       FROM activity WHERE status = 'published' AND end_at >= ?
+       ORDER BY start_at ASC, id DESC LIMIT 4`,
+    ).all(now)).map((row) => ({
+      id: row.id, title: row.title, cover: row.cover, location: row.location, startAt: row.start_at,
+    }));
+    ctx.ok({ banners, news, hotBikes: await withBikePrices(hotBikes), recentActivities });
   });
 
   // ---------------- C 端：Banner / 资讯 ----------------

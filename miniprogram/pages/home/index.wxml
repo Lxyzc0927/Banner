@@ -17,23 +17,24 @@
 
   <swiper wx:if="{{banners.length}}" class="banner" current="{{bannerCurrent}}" autoplay="{{autoplay && banners.length > 1}}" circular interval="5000"
     indicator-dots="{{banners.length > 1}}" indicator-color="rgba(0,0,0,.2)" indicator-active-color="#000000">
-    <swiper-item wx:for="{{banners}}" wx:key="id">
-      <view class="board board-{{item.plate.color || 'yellow'}}" hover-class="pressed" data-link="{{item.link}}" bindtap="onBanner">
-        <image wx:if="{{item.image}}" class="board-img" src="{{item.image}}" mode="aspectFill" />
-        <block wx:else>
-          <view class="board-text">
-            <view class="board-title">{{item.title}}</view>
-            <view wx:if="{{item.plate.line}}" class="board-line">{{item.plate.line}}</view>
-            <view wx:if="{{item.link}}" class="board-go">
-              <text>{{item.goText}}</text>
-              <image class="icon-s" src="{{item.plate.color === 'red' ? '/assets/icons/caret-right-bold-ffffff.svg' : '/assets/icons/caret-right-bold-000000.svg'}}" aria-hidden="true" />
-            </view>
+    <swiper-item wx:for="{{banners}}" wx:key="key">
+      <view class="board board-{{item.plate.color || 'yellow'}}" hover-class="pressed" data-link="{{item.link}}" bindtap="onBanner"
+        aria-role="{{item.link ? 'button' : ''}}" aria-label="{{item.title}}">
+        <image wx:if="{{item.image}}" class="board-img" src="{{item.image}}" mode="aspectFill"
+          data-key="{{item.key}}" data-index="{{index}}" binderror="onBannerImageError" aria-hidden="true" />
+        <view wx:if="{{item.label || !item.image}}" class="board-text {{item.image ? 'board-caption' : ''}}">
+          <view wx:if="{{item.label}}" class="board-label">{{item.label}}</view>
+          <view class="board-title">{{item.title}}</view>
+          <view wx:if="{{item.plate.line}}" class="board-line">{{item.plate.line}}</view>
+          <view wx:if="{{item.link}}" class="board-go">
+            <text>{{item.goText}}</text>
+            <image class="icon-s" src="{{item.image || item.plate.color === 'red' ? '/assets/icons/caret-right-bold-ffffff.svg' : '/assets/icons/caret-right-bold-000000.svg'}}" aria-hidden="true" />
           </view>
-          <view wx:if="{{item.plate}}" class="board-num">
-            <text class="num big">{{item.plate.big}}</text>
-            <text class="unit">{{item.plate.unit}}</text>
-          </view>
-        </block>
+        </view>
+        <view wx:if="{{!item.image && item.plate.big}}" class="board-num">
+          <text class="num big">{{item.plate.big}}</text>
+          <text class="unit">{{item.plate.unit}}</text>
+        </view>
       </view>
     </swiper-item>
   </swiper>

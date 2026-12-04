@@ -177,7 +177,7 @@
 
 | 接口 | 方法+路径 | 请求参数 | data 返回 | 错误码 |
 |---|---|---|---|---|
-| **首页聚合** | GET /api/home | — | {**banners**:[{id, title, image, **link**, sort}]（link 由 link_type/link_url 拼成，格式 `/bike/:id`、`/activity/:id`，为空表示不跳转）, **news**:[{id, title, **summary**, date}], **hotBikes**:[车型简要]}——**一次请求拿齐首页三个区块** | — |
+| **首页聚合** | GET /api/home | — | {**banners**:[{id, title, image, **link**, sort}]（link 由 link_type/link_url 拼成，格式 `/bike/:id`、`/activity/:id`，为空表示不跳转）, **news**:[{id, title, **summary**, date}], **hotBikes**:[车型简要], **recentActivities**:[{id, title, cover, location, startAt}]}。近期活动为已发布且未结束的活动，按开始时间排序，最多四条。 | — |
 | C 端 Banner 列表 | GET /api/banners | — | list:[{id, title, image, link, sort}]（只返回 status=1，按 sort 升序；**C 端一律返回拼好的 link**） | — |
 | Banner 列表（管理） | GET /api/admin/banners | page/pageSize | total+list:[{id, title, image, linkType, linkUrl, sort, status}]（管理端返回原始 linkType/linkUrl） | 403 |
 | 新增 Banner（管理） | POST /api/admin/banners | {title, image, linkType?, linkUrl?, sort?, status?}（title/image 必填；linkType 默认 `none`，跳转时 linkUrl 为目标 ID） | {id} | 400 |

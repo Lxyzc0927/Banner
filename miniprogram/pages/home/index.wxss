@@ -17,8 +17,15 @@
 .board-red { background: var(--red); border-color: var(--red); color: var(--paper); }
 .board-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .board-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.board-title { font-size: 44rpx; font-weight: 800; line-height: 1.2; letter-spacing: -1rpx; }
+.board-caption {
+  position: absolute; inset: 0; justify-content: flex-end; padding: 20rpx 32rpx;
+  color: #fff; background: linear-gradient(90deg, rgba(0,0,0,.88), rgba(0,0,0,.62) 55%, rgba(0,0,0,.1));
+}
+.board-label { font-size: 24rpx; margin-bottom: 6rpx; }
+.board-title { font-size: 40rpx; font-weight: 800; line-height: 1.2; letter-spacing: -1rpx; }
 .board-line { font-size: 26rpx; margin-top: 8rpx; }
+.board-title, .board-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-caption .board-go { margin-top: 8rpx; }
 .board-go { display: flex; align-items: center; gap: 4rpx; margin-top: auto; min-height: 44rpx; font-size: 28rpx; font-weight: 600; }
 .board-num { display: flex; align-items: flex-end; flex-shrink: 0; }
 .board-num .big { font-size: 176rpx; line-height: .78; }
