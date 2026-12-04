@@ -313,7 +313,7 @@ const Adapt = {
     rawStatus: b.status
   }),
   // 响应 price 单位分 -> 展示元；query 的 minPrice/maxPrice 仍按元发送
-  bike: b => ({ id: b.id, name: b.name, category: b.category || '', price: b.price / 100, cc: b.cc, cover: b.cover || '', status: b.status === 1 ? '上架' : '下架' }),
+  bike: b => ({ id: b.id, name: b.name, category: b.category || '', price: b.price / 100, cc: b.cc, cover: b.cover || '', status: b.status === 1 ? '上架' : '下架', sort: b.sort ?? 0 }),
   price:   fen => fen / 100,
   yuanToFen: yuan => Math.round(Number(yuan) * 100),
   activity: a => ({

@@ -190,7 +190,8 @@ const Bridge = (function () {
           // v1.6：category 必填（旧名 series 已作废），表单与请求体都要带
           const body = {
             name: payload.name, category: payload.category, cc: payload.cc,
-            price: Adapt.yuanToFen(payload.price)   // 表单元 -> 接口分
+            price: Adapt.yuanToFen(payload.price),  // 表单元 -> 接口分
+            sort: payload.sort
           };
           if (payload.imageFile) {
             const { url } = await Api.upload(payload.imageFile);

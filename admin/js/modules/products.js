@@ -173,10 +173,11 @@ function bikeList() {
       <div><strong>${esc(b.name)}</strong><small>${b.category ? esc(b.category) : '未分类'}</small></div>
     </div></td>
     <td class="num ta-r">¥${b.price.toLocaleString()}</td>
+    <td class="num">${b.sort ?? 0}</td>
     <td><span class="tag ${b.status === '上架' ? 'tag-on' : 'tag-off'}">${b.status}</span></td>
     <td><div class="row-actions">${hasPermission('content:manage') ? `<button class="small" onclick="openBikeModal(${b.id})">编辑</button>
         <button class="small danger" onclick="confirmDelete('bike',${b.id})">删除</button>` : '—'}</div></td></tr>`);
-  return tableHTML(['ID', '车型', { label: '指导价(元)', cls: 'ta-r' }, '状态', '操作'], rows) + pagerHTML(list.length);
+  return tableHTML(['ID', '车型', { label: '指导价(元)', cls: 'ta-r' }, '首页推荐排序', '状态', '操作'], rows) + pagerHTML(list.length);
 }
 function renderBike() {
   paint(searchBar('搜索车型名称…', hasPermission('content:manage') ? `<button class="primary" onclick="openBikeModal()">+ 新增车型</button>` : ''), bikeList());
@@ -406,7 +407,7 @@ function openBikeModal(id = null) {
 
 function showBikeModal(id) {
   state.editId = id; pendingImage = null; pendingFile = null; imageReading = false;
-  const b = id ? DB.bikes.find(x => x.id === id) : { name: '', price: '', cc: 150, category: '' };
+  const b = id ? DB.bikes.find(x => x.id === id) : { name: '', price: '', cc: 150, category: '', sort: nextSort(DB.bikes) };
   // 类别为自由文本（契约里是原文，如“巡航”），用 datalist 给出已有类别作提示，不限制输入
   const known = [...new Set(DB.bikes.map(x => x.category).filter(Boolean))];
   openModal(`<h3>${id ? '编辑' : '新增'}车型</h3>
@@ -414,6 +415,7 @@ function showBikeModal(id) {
     <div class="form-row"><label>类别 *（如 巡航）</label><input id="f-category" list="category-list" value="${esc(b.category || '')}" placeholder="巡航/街车/跑车…"><datalist id="category-list">${known.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist><div class="err" id="e-category"></div></div>
     <div class="form-row"><label>价格（元）*</label><input type="number" id="f-price" min="0" step="0.01" value="${b.price}"><div class="err" id="e-price"></div></div>
     <div class="form-row"><label>排量</label><select id="f-cc">${[...new Set([150,250,300,400,500,b.cc])].filter(Boolean).sort((x, y) => x - y).map(v => `<option ${v == b.cc ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <div class="form-row"><label>首页推荐排序（数字越小越靠前）</label><input type="number" min="0" step="1" id="f-sort" value="${b.sort ?? 0}"><div class="err" id="e-sort"></div></div>
     ${imageField('封面（选填）', b.cover)}
     <div class="modal-actions"><button onclick="closeModal()">取消</button><button class="primary" id="btn-save" onclick="saveBike()">保存</button></div>`);
 }
@@ -426,8 +428,10 @@ async function saveBike() {
   if (!name) { q('#e-name').textContent = '车型名称不能为空'; ok = false; }
   if (!category) { q('#e-category').textContent = '车型类别不能为空'; ok = false; }   // v1.6 必填
   if (!/^\d+(?:\.\d{1,2})?$/.test(price) || !Number.isSafeInteger(Adapt.yuanToFen(Number(price)))) { q('#e-price').textContent = '价格须为非负金额，最多两位小数'; ok = false; }
+  const sortRaw = q('#f-sort').value.trim(), sort = Number(sortRaw);
+  if (!/^(?:0|[1-9]\d*)$/.test(sortRaw) || !Number.isSafeInteger(sort)) { q('#e-sort').textContent = '排序须为非负安全整数'; ok = false; }
   if (!ok) return;
-  const data = { name, category, price: Number(price), cc: Number(q('#f-cc').value) };
+  const data = { name, category, price: Number(price), cc: Number(q('#f-cc').value), sort };
   const session = modalSession;
   const real = Bridge.isReal();
   const localImage = pendingImage;
