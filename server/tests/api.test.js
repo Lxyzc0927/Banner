@@ -1199,10 +1199,12 @@ describe('内容初始化、上传与展示', () => {
       }
       if (url !== config.chat.baseUrl + '/chat/completions') return originalFetch(url, options);
       const { messages } = JSON.parse(options.body);
-      modelCatalog = JSON.parse(messages[1].content).catalog.bikes;
+      const input = JSON.parse(messages[1].content);
+      if (input.bikes) return Promise.resolve(Response.json({ choices: [{ message: { content: '这款车型符合您的预算。' } }] }));
+      modelCatalog = input.catalog.bikes;
       const ids = modelCatalog.filter(bike => bike.category === '客服预算回归' &&
         bike.priceYuan !== null && bike.priceYuan <= 30000).map(bike => bike.id);
-      return Promise.resolve(Response.json({ choices: [{ message: { content: JSON.stringify({ topic: 'bikes', ids }) } }] }));
+      return Promise.resolve(Response.json({ choices: [{ message: { content: JSON.stringify({ topic: 'bikes', ids, intent: 'recommend' }) } }] }));
     });
 
     for (const [name, quote] of [['客服外币 A', 'USD 5,299'], ['客服外币 B', 'JPY 659,000'], ['客服无报价', null]]) {
@@ -1218,7 +1220,54 @@ describe('内容初始化、上传与展示', () => {
     assert.equal(modelCatalog.find(bike => bike.name === '客服外币 A').priceYuan, 42392);
     assert.equal(modelCatalog.find(bike => bike.name === '客服无报价').priceYuan, null);
     assert.deepEqual(result.body.data.bikes.map(bike => bike.priceCny), [2636000]);
+    assert.match(result.body.data.reply, /这款车型符合您的预算。/);
     assert.match(result.body.data.reply, /¥26,360（JPY 659,000）/);
+  });
+
+  test('AI 客服根据问题回答参数、新手建议和上下文追问', async (t) => {
+    const { config } = require('../src/config');
+    const originalKey = config.chat.apiKey;
+    config.chat.apiKey = 'fixture-chat-key';
+    t.after(() => { config.chat.apiKey = originalKey; });
+    const created = await api('/api/admin/bikes', { method: 'POST', token: operatorToken, body: {
+      name: '客服回归 Ninja 400', category: '仿赛', cc: 399, price: 3200000,
+      weight: 168, seatHeight: 785, power: 33.4,
+    } });
+    assert.equal(created.body.code, 0);
+    const originalFetch = globalThis.fetch;
+    let answerRequests = 0;
+    t.mock.method(globalThis, 'fetch', (url, options) => {
+      if (url !== config.chat.baseUrl + '/chat/completions') return originalFetch(url, options);
+      const { messages } = JSON.parse(options.body);
+      const input = JSON.parse(messages[1].content);
+      const question = input.conversation.at(-1).content;
+      let content;
+      if (input.catalog) {
+        assert.match(input.conversation[0].content, /Ninja 400/);
+        const { id } = input.catalog.bikes.find(bike => bike.name === '客服回归 Ninja 400');
+        const intent = question.includes('参数') ? 'specs' : question.includes('多少钱') ? 'price' : 'advice';
+        content = JSON.stringify({ topic: 'bikes', ids: [id], intent });
+      } else {
+        answerRequests += 1;
+        const { power, weight, seatHeight } = input.bikes[0].specs;
+        assert.deepEqual([power, weight, seatHeight], ['33.4 kW', '168 kg', '785 mm']);
+        content = question.includes('新手') ? '可以考虑，建议试坐确认双脚能否稳妥着地。' : '这辆车的座高为 785 mm。';
+      }
+      return Promise.resolve(Response.json({ choices: [{ message: { content } }] }));
+    });
+    const { data: { token } } = (await loginUser('test_u1')).body;
+    const ask = async messages => (await api('/api/chat', { method: 'POST', token, body: { messages } })).body.data;
+    const first = { role: 'user', content: '客服回归 Ninja 400 适合新手吗' };
+    const advice = await ask([first]);
+    assert.match(advice.reply, /可以考虑.*试坐/);
+    const specs = await ask([{ role: 'user', content: '客服回归 Ninja 400 的参数' }]);
+    assert.match(specs.reply, /排量 399 cc.*最大功率 33\.4 kW.*车重 168 kg.*座高 785 mm/s);
+    const followUp = await ask([first, { role: 'assistant', content: advice.reply }, { role: 'user', content: '它的座高呢？' }]);
+    assert.equal(followUp.reply, '这辆车的座高为 785 mm。');
+    assert.equal(followUp.bikes[0].id, advice.bikes[0].id);
+    const price = await ask([{ role: 'user', content: '客服回归 Ninja 400 多少钱' }]);
+    assert.match(price.reply, /参考价 ¥32,000/);
+    assert.equal(answerRequests, 2);
   });
 });
 
