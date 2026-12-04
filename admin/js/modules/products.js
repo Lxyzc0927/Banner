@@ -12,7 +12,7 @@ let imageReading = false;
 let imageReadSeq = 0;
 
 const PAGE_META = {
-  home: { title: '首页内容管理', desc: '管理 Banner 图与新车资讯，新增/编辑/上下架/排序' },
+  home: { title: '首页内容管理', desc: '预览小程序首页轮播，管理自定义 Banner，查看资讯' },
   bike: { title: '车型管理', desc: '车型主数据与图集：完整 CRUD、参数校验、图片上传、分页搜索' },
   activity: { title: '活动管理', desc: '活动创建、编辑、发布下架、报名统计与名单导出' },
   users: { title: '用户管理', desc: 'C 端用户查询、状态维护、报名及收藏查看' },
@@ -130,6 +130,9 @@ function searchBar(placeholder, extra = '') {
 
 /* 首页内容管理 */
 function homeList() {
+  if (Bridge.isReal() && DB.bannerLoadFailed) {
+    return '<div class="card"><div class="empty">自定义 Banner 加载失败，请刷新重试</div></div>';
+  }
   const kw = state.keyword.toLowerCase();
   const list = DB.banners
     .filter(b => !kw || b.title.toLowerCase().includes(kw))
@@ -150,8 +153,49 @@ function homeList() {
         <button class="small danger" onclick="confirmDelete('banner',${b.id})">删除</button>` : '—'}</div></td></tr>`);
   return tableHTML(['ID', 'Banner', '跳转链接', { label: '排序', cls: 'ta-r' }, '状态', '操作'], rows) + pagerHTML(list.length);
 }
+function homePreview() {
+  const before = '<div class="toolbar"><h2>小程序首页轮播预览</h2></div>';
+  if (!DB.homePreview) return before + '<div class="card"><div class="empty">首页预览加载失败，请刷新重试</div></div>';
+  const { banners = [], hotBikes = [], recentActivities = [] } = DB.homePreview;
+  const slides = [];
+  const links = new Set();
+  function append(slide, type) {
+    if (slide.link && links.has(slide.link)) return;
+    if (slide.link) links.add(slide.link);
+    slides.push({ ...slide, type });
+  }
+  // 与小程序首页一致：先放自定义项，再交替放车型与活动，按跳转路径去重。
+  for (const banner of banners) append(banner, '自定义 Banner');
+  for (let i = 0; i < Math.max(hotBikes.length, recentActivities.length); i++) {
+    const bike = hotBikes[i];
+    const activity = recentActivities[i];
+    if (bike) append({ title: bike.name, image: bike.cover, link: `/bike/${bike.id}` }, '推荐车型');
+    if (activity) append({ title: activity.title, image: activity.cover, link: `/activity/${activity.id}` }, '近期活动');
+  }
+  const rows = slides.map((slide, i) => `<tr><td class="num">${i + 1}</td><td><div class="bike-cell">
+    ${slide.image ? `<img class="cell-thumb" src="${esc(imgUrl(slide.image))}" alt="">` : ''}
+    <strong>${esc(slide.title)}</strong></div></td><td>${slide.type}</td><td>${esc(slide.link || '—')}</td></tr>`);
+  return before + tableHTML(['顺序', '轮播内容', '来源', '跳转目标'], rows);
+}
+
+function homeNews() {
+  const before = '<div class="toolbar"><h2>首页资讯</h2></div>';
+  if (!DB.news) return before + '<div class="card"><div class="empty">首页资讯加载失败，请刷新重试</div></div>';
+  const rows = DB.news.map(item => `<tr><td>${esc(item.title)}</td><td>${esc(item.date || '—')}</td><td>${esc(item.status)}</td></tr>`);
+  return before + tableHTML(['标题', '日期', '状态'], rows);
+}
+
 function renderHome() {
-  paint(searchBar('搜索 Banner 标题…', hasPermission('content:manage') ? `<button class="primary" onclick="openBannerModal()">+ 新增 Banner</button>` : ''), homeList());
+  const custom = searchBar('搜索 Banner 标题…', hasPermission('content:manage') ? `<button class="primary" onclick="openBannerModal()">+ 新增 Banner</button>` : '');
+  const preview = Bridge.isReal() ? homePreview() : '';
+  paint(preview + '<div class="toolbar"><h2>自定义 Banner</h2></div>' + custom, homeList());
+  q('#content').insertAdjacentHTML('beforeend', homeNews());
+}
+
+function refreshHomeAfterBannerChange() {
+  if (state.page !== 'home') return;
+  if (Bridge.isReal()) return render();
+  refreshList();
 }
 async function toggleBanner(id) {
   const b = DB.banners.find(x => x.id === id);
@@ -159,7 +203,7 @@ async function toggleBanner(id) {
   // 真实模式先调接口，失败则不动本地状态
   if (!await Bridge.mutate('banner.toggle', { id, status: next })) return;
   b.status = next;
-  toast('状态已更新，小程序端刷新即可生效'); refreshList();
+  toast('状态已更新，小程序端刷新即可生效'); await refreshHomeAfterBannerChange();
 }
 
 /* 车型管理 */
@@ -398,7 +442,7 @@ async function saveBanner() {
   if (existing) Object.assign(existing, data, { image });
   else DB.banners.push({ id: payload.savedId ?? nextId(DB.banners), ...data, status: '上架', image });
   if (session === modalSession) closeModal();
-  toast('保存成功'); refreshList();
+  toast('保存成功'); await refreshHomeAfterBannerChange();
 }
 
 function openBikeModal(id = null) {
@@ -462,7 +506,9 @@ async function doDelete(type, id) {
   const action = type === 'banner' ? 'banner.delete' : 'bike.delete';
   if (!await Bridge.mutate(action, { id })) return;
   const i = DB[key].findIndex(x => x.id === id); if (i > -1) DB[key].splice(i, 1);
-  closeModal(); toast('已删除'); refreshList();
+  closeModal(); toast('已删除');
+  if (type === 'banner') await refreshHomeAfterBannerChange();
+  else refreshList();
 }
 
 function formatTime(value, withTime = true) {

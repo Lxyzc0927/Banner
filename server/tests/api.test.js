@@ -1503,6 +1503,43 @@ describe('小程序与后台联调回归', () => {
     assert.match(fields['#ai-insight-result'].innerHTML, /样例 &lt;待确认&gt;/);
   });
 
+  test('后台首页在自定义 Banner 为空时仍显示小程序的车型与活动轮播', async () => {
+    const DB = { banners: [{ title: '演示 Banner' }] };
+    const context = vm.createContext({
+      DB,
+      document: { querySelectorAll: () => [] },
+      location: { origin: 'https://banner.example', pathname: '/admin/', search: '' },
+      localStorage: { getItem: () => null },
+      URLSearchParams,
+      Api: {
+        home: async () => ({
+          banners: [],
+          hotBikes: [{ id: 11, name: '车型 A', cover: '/uploads/a.jpg' }, { id: 12, name: '车型 B' }],
+          recentActivities: [{ id: 20, title: '活动 & 试驾' }],
+        }),
+        banners: { list: async () => ({ list: [] }) },
+        news: { list: async () => ({ list: [] }) },
+      },
+      Adapt: { banner: item => item },
+      isTrustedApiBase: () => true,
+      imgUrl: path => 'https://banner.example' + path,
+    });
+    runFrontend('admin/js/bridge.js', context);
+    runFrontend('admin/js/modules/products.js', context, source => source.replace(/boot\(\);\s*$/, ''));
+    await vm.runInContext("Bridge.load('home')", context);
+    assert.equal(DB.banners.length, 0);
+    const html = vm.runInContext('homePreview()', context);
+    assert.match(html, /车型 A[\s\S]*活动 &amp; 试驾[\s\S]*车型 B/);
+    assert.match(html, /https:\/\/banner\.example\/uploads\/a\.jpg/);
+    DB.homePreview.banners = [{ title: '手动推荐车型', link: '/bike/11' }];
+    const withBanner = vm.runInContext('homePreview()', context);
+    assert.match(withBanner, /手动推荐车型[\s\S]*活动 &amp; 试驾[\s\S]*车型 B/);
+    assert.doesNotMatch(withBanner, /车型 A/);
+    context.Api.home = async () => { throw new Error('network error'); };
+    await vm.runInContext("Bridge.load('home')", context);
+    assert.match(vm.runInContext('homePreview()', context), /首页预览加载失败/);
+  });
+
   test('后台 Banner 表单允许留空创建和修改 sort=0 的标题', async () => {
     const fields = {
       '#f-title': { value: '默认排序' }, '#f-sort': { value: '' }, '#f-link': { value: '' },
@@ -1528,7 +1565,7 @@ describe('小程序与后台联调回归', () => {
       },
     });
     runFrontend('admin/js/modules/products.js', context, source => source.replace(/boot\(\);\s*$/, ''));
-    await vm.runInContext('toast = () => {}; pendingFile = {}; saveBanner()', context);
+    await vm.runInContext('toast = () => {}; render = async () => {}; pendingFile = {}; saveBanner()', context);
     const banner = DB.banners[0];
     assert.equal(banner.sort, 0);
     fields['#f-sort'].value = '0';

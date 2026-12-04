@@ -104,21 +104,28 @@ const Bridge = (function () {
   }
 
   /* ---------- 把后端列表适配成 app.js 既有的 demo 行结构，写回 DB ---------- */
+  let homeLoadSeq = 0;
+  async function loadHome() {
+    const seq = ++homeLoadSeq;
+    const [home, banners, news] = await Promise.allSettled([
+      Api.home(),
+      Api.banners.list({ page: 1, pageSize: 200 }),
+      Api.news.list({ page: 1, pageSize: 200 })
+    ]);
+    if (seq !== homeLoadSeq) return;
+    DB.homePreview = home.status === 'fulfilled' ? home.value : null;
+    DB.banners = banners.status === 'fulfilled' ? (banners.value.list || []).map(Adapt.banner) : [];
+    DB.bannerLoadFailed = banners.status === 'rejected';
+    DB.news = news.status === 'fulfilled' ? (news.value.list || []).map(n => ({
+      id: n.id, title: n.title, status: n.status === 1 ? '上架' : '下架', date: n.date || ''
+    })) : null;
+  }
+
   async function load(page) {
     if (!isReal()) return;
     const jobs = [];
-    if (page === 'home') {
-      jobs.push(
-        Api.banners.list({ page: 1, pageSize: 200 }).then(d => {
-          DB.banners = (d.list || []).map(Adapt.banner);
-        }),
-        Api.news.list({ page: 1, pageSize: 200 }).then(d => {
-          DB.news = (d.list || []).map(n => ({
-            id: n.id, title: n.title, status: n.status === 1 ? '上架' : '下架', date: n.date || ''
-          }));
-        }).catch(() => {})   // 资讯非主链路，失败不影响
-      );
-    } else if (page === 'bike') {
+    if (page === 'home') return loadHome();
+    if (page === 'bike') {
       jobs.push(Api.bikes.list({ page: 1, pageSize: 200 }).then(d => {
         DB.bikes = (d.list || []).map(Adapt.bike);
       }));
