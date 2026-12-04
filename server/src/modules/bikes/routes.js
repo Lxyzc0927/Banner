@@ -222,14 +222,14 @@ function register(router) {
     const rows = await (ctx.db
       .prepare(`SELECT * FROM bike ${whereSql} ORDER BY sort ASC, id ASC LIMIT ? OFFSET ?`)
       .all(...params, pageSize, offset));
+    const pricedBikes = await withBikePrices(rows.map(bikeBrief));
     ctx.ok({
-      list: rows.map((row) => ({
-        ...bikeBrief(row),
-        intro: row.intro,
-        cover: row.cover,
-        status: row.status,
-        sort: row.sort,
-        specs: parseSpecs(row.specs),
+      list: pricedBikes.map((bike, index) => ({
+        ...bike,
+        intro: rows[index].intro,
+        status: rows[index].status,
+        sort: rows[index].sort,
+        specs: parseSpecs(rows[index].specs),
       })),
       total,
       page,
