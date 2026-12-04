@@ -1180,6 +1180,12 @@ describe('内容初始化、上传与展示', () => {
     const detail = await read('/api/bikes/' + low.list[0].id);
     const { bikePrice } = require('../../miniprogram/utils/format');
     assert.equal(bikePrice(detail), '¥26,360（JPY 659,000）');
+    const adminList = await api('/api/admin/bikes?category=' + encodeURIComponent('汇率回归'), { token: operatorToken });
+    const adminBike = adminList.body.data.list.find((bike) => bike.name === '外币 A');
+    assert.equal(adminBike.price, 0);
+    assert.equal(adminBike.priceCny, 4239200);
+    assert.equal(adminBike.priceCurrency, 'USD');
+    assert.equal(adminBike.exchangeRateDate, '2026-12-03');
     assert.equal(requests, 1);
   });
 

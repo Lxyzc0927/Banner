@@ -172,12 +172,15 @@ function bikeList() {
     <td><div class="bike-cell"><span class="plate ${plateTier(b.cc)}">${b.cc}</span>
       <div><strong>${esc(b.name)}</strong><small>${b.category ? esc(b.category) : '未分类'}</small></div>
     </div></td>
-    <td class="num ta-r">¥${b.price.toLocaleString()}</td>
+    <td class="num ta-r">
+      ${b.referencePrice == null ? '暂无报价' : `¥${b.referencePrice.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`}
+      ${b.officialQuote ? `<small class="muted">${esc(b.officialQuote)}${b.exchangeRateDate ? ` · 汇率截至 ${esc(b.exchangeRateDate)}` : ''}</small>` : ''}
+    </td>
     <td class="num">${b.sort ?? 0}</td>
     <td><span class="tag ${b.status === '上架' ? 'tag-on' : 'tag-off'}">${b.status}</span></td>
     <td><div class="row-actions">${hasPermission('content:manage') ? `<button class="small" onclick="openBikeModal(${b.id})">编辑</button>
         <button class="small danger" onclick="confirmDelete('bike',${b.id})">删除</button>` : '—'}</div></td></tr>`);
-  return tableHTML(['ID', '车型', { label: '指导价(元)', cls: 'ta-r' }, '首页推荐排序', '状态', '操作'], rows) + pagerHTML(list.length);
+  return tableHTML(['ID', '车型', { label: '参考价(元)', cls: 'ta-r' }, '首页推荐排序', '状态', '操作'], rows) + pagerHTML(list.length);
 }
 function renderBike() {
   paint(searchBar('搜索车型名称…', hasPermission('content:manage') ? `<button class="primary" onclick="openBikeModal()">+ 新增车型</button>` : ''), bikeList());

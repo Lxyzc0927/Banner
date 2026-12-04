@@ -200,7 +200,7 @@
 | 筛选项 | GET /api/bikes/filters | — | {categories:[...], tags:[...]}（从在架车型汇总去重，**必须注册在 /api/bikes/:id 路由之前**） | — |
 | 热门车型 | GET /api/bikes/hot | limit（默认 4） | list:[车型简要] | — |
 | C 端车型详情 | GET /api/bikes/:id | — | 车型简要 + {**power, torque, weight, seatHeight, tank, images:[字符串数组], desc, favorited**}（规格为顶层字段，非 JSON；未登录 favorited 返回 false） | 404 |
-| 车型列表（管理） | GET /api/admin/bikes | page/pageSize/keyword/category | total+list | 403 |
+| 车型列表（管理） | GET /api/admin/bikes | page/pageSize/keyword/category | total+list（包含 priceCny、priceCurrency、originalPrice、exchangeRateDate 折算参考价字段） | 403 |
 | 新增车型（管理） | POST /api/admin/bikes | {name, category, cc, tags?, price, power?, torque?, weight?, seatHeight?, tank?, desc?, cover?, status?, sort?, images?:[url 字符串数组]} | {id} | 400 |
 | 编辑车型（管理） | PUT /api/admin/bikes/:id | 同上字段（未改可不传，`images` 传则整体替换图集） | {id} | 404/400 |
 | 删除车型（管理） | DELETE /api/admin/bikes/:id | — | — | 404 |
