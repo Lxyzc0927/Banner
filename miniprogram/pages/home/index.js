@@ -29,6 +29,41 @@ function plateOf(link) {
   }), () => null)
 }
 
+function homeBanners({ banners, hotBikes, recentActivities }) {
+  const links = new Set()
+  const slides = []
+  for (const banner of banners) {
+    if (banner.link && links.has(banner.link)) continue
+    if (banner.link) links.add(banner.link)
+    slides.push({ ...banner, key: `banner-${banner.id}`, goText: goTextOf(banner.link) })
+  }
+  const bikes = hotBikes.map(bike => ({
+    key: `bike-${bike.id}`, title: bike.name, image: bike.cover, link: `/bike/${bike.id}`,
+    label: '推荐车型', goText: '查看车型',
+    plate: {
+      big: format.displacement(bike.cc) || '', unit: 'cc',
+      line: format.bikePrice(bike), color: format.tier(bike.cc).color
+    }
+  }))
+  const activities = (recentActivities || []).map(activity => {
+    const start = format.dateTime(activity.startAt)
+    const { day, month } = format.dateParts(start)
+    return {
+      key: `activity-${activity.id}`, title: activity.title, image: activity.cover, link: `/activity/${activity.id}`,
+      label: '近期活动', goText: '查看活动',
+      plate: { big: day, unit: `${month}月`, line: [start, activity.location].filter(Boolean).join(' · '), color: 'yellow' }
+    }
+  })
+  for (let i = 0; i < Math.max(bikes.length, activities.length); i++) {
+    for (const slide of [bikes[i], activities[i]]) {
+      if (!slide || links.has(slide.link)) continue
+      links.add(slide.link)
+      slides.push(slide)
+    }
+  }
+  return slides
+}
+
 Page({
   data: {
     banners: [],
@@ -53,7 +88,7 @@ Page({
     this._loadSeq = seq
     return api.getHome().then(res => {
       if (seq !== this._loadSeq) return
-      const banners = res.banners.map(b => Object.assign({}, b, { goText: goTextOf(b.link) }))
+      const banners = homeBanners(res)
       this.setData({ banners, news: res.news, hotBikes: res.hotBikes, loading: false, error: false })
       this.decorate(banners, seq)
     }, () => {
@@ -66,6 +101,7 @@ Page({
   decorate(banners, seq) {
     const current = () => seq === this._loadSeq
     banners.forEach((b, i) => {
+      if (b.label || b.image) return
       plateOf(b.link).then(plate => { if (plate && current()) this.setData({ [`banners[${i}].plate`]: plate }) })
     })
     api.getBikes({ page: 1, pageSize: 1 }, { silent: true })
@@ -78,6 +114,12 @@ Page({
   },
 
   onBanner(e) { nav.open(e.currentTarget.dataset.link) },
+
+  onBannerImageError(e) {
+    const { key, index } = e.currentTarget.dataset
+    const slide = this.data.banners[index]
+    if (slide && slide.key === key) this.setData({ [`banners[${index}].image`]: '' })
+  },
 
   onNews(e) {
     const item = this.data.news[e.currentTarget.dataset.index]

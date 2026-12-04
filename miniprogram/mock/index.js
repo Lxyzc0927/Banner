@@ -97,7 +97,10 @@ const routes = [
   ['GET', /^\/api\/home$/, false, () => ok({
     banners: db.banners.filter(b => b.status === '上架').sort((a, b) => a.sort - b.sort),
     news: db.news.filter(n => n.status === '上架'),
-    hotBikes: onlineBikes().filter(b => b.hot).slice(0, 4).map(bikeBrief)
+    hotBikes: onlineBikes().filter(b => b.hot).slice(0, 4).map(bikeBrief),
+    recentActivities: publishedActivities().filter(a => Date.parse(a.endAt) >= Date.now())
+      .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt) || b.id - a.id)
+      .slice(0, 4).map(({ id, title, cover, location, startAt }) => ({ id, title, cover: cover || null, location, startAt }))
   })],
 
   ['GET', /^\/api\/bikes$/, false, q => {

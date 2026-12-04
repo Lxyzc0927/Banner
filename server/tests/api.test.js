@@ -1063,7 +1063,9 @@ describe('内容初始化、上传与展示', () => {
     for (const name of ['banner', 'news', 'bike', 'bike_image', 'favorite', 'chat_log']) assert.ok(names.includes(name), name);
     const home = await api('/api/home');
     assert.equal(home.status, 200);
-    assert.deepEqual(home.body.data, { banners: [], news: [], hotBikes: [] });
+    const { recentActivities, ...content } = home.body.data;
+    assert.deepEqual(content, { banners: [], news: [], hotBikes: [] });
+    assert.ok(Array.isArray(recentActivities));
   });
 
   test('上传图片后可读取同一文件，拒绝未登录、格式错误及超限请求', async () => {
@@ -1239,6 +1241,49 @@ function loadPage(file, context) {
 }
 
 describe('小程序与后台联调回归', () => {
+  test('首页推荐从公开目录取图，车型和近期活动分别跳到详情', async () => {
+    const ongoing = insertActivity({ title: '首页联调进行中', startAt: iso(-86_400_000) });
+    const draft = insertActivity({ title: '首页联调草稿', status: 'draft', startAt: iso(-2 * 86_400_000) });
+    const ended = insertActivity({ title: '首页联调已结束', startAt: iso(-3 * 86_400_000), endAt: iso(-2 * 86_400_000) });
+    const data = (await api('/api/home')).body.data;
+    const publicActivities = (await api('/api/activities?pageSize=4')).body.data.list;
+    assert.deepEqual(data.recentActivities.map(a => a.id), publicActivities.map(a => a.id));
+    assert.ok(data.recentActivities.some(a => a.id === ongoing && a.cover));
+    assert.ok(data.recentActivities.every(a => a.id !== draft && a.id !== ended));
+    assert.ok(data.hotBikes.length >= 2);
+
+    const firstBike = data.hotBikes[0];
+    const otherBike = data.hotBikes[1];
+    const curated = { id: firstBike.id, title: '手动推荐', image: '/test.png', link: '/bike/' + firstBike.id };
+    const dataWithCurated = { ...data, banners: [curated] };
+    const file = 'miniprogram/pages/home/index.js';
+    const localRequire = createRequire(path.resolve(__dirname, '../..', file));
+    const urls = [];
+    const navFile = 'miniprogram/utils/nav.js';
+    const navContext = vm.createContext({ module: { exports: {} }, wx: { navigateTo: ({ url }) => urls.push(url) } });
+    runFrontend(navFile, navContext);
+    const page = loadPage(file, {
+      require: name => name === '../../api/index' ? {
+        getHome: async () => dataWithCurated,
+        getBikes: async () => ({ total: 2 }),
+      } : name === '../../utils/nav' ? navContext.module.exports : localRequire(name),
+    });
+    await page.load();
+    const slides = page.data.banners;
+    assert.equal(slides[0].title, curated.title);
+    assert.equal(slides.filter(slide => slide.link === curated.link).length, 1);
+    for (const [link, label, image] of [
+      ['/bike/' + otherBike.id, '推荐车型', otherBike.cover],
+      ['/activity/' + ongoing, '近期活动', '/admin/assets/cover-gs.svg'],
+    ]) {
+      const slide = slides.find(item => item.link === link);
+      assert.equal(slide.label, label);
+      assert.equal(slide.image, image);
+      page.onBanner({ currentTarget: { dataset: { link: slide.link } } });
+    }
+    assert.deepEqual(urls, ['/pages/bike/detail?id=' + otherBike.id, '/pages/activity/detail?id=' + ongoing]);
+  });
+
   test('统一后台按管理员权限提供分级模块预设', () => {
     const source = readFileSync(path.resolve(__dirname, '../../admin/js/modules/admins.js'), 'utf8');
     assert.match(source, /用户管理员 · 仅用户管理/);

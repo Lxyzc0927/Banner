@@ -119,7 +119,7 @@ flowchart LR
 
 | 方法 | 路径 | 登录 | 参数 | 返回 data |
 | --- | --- | --- | --- | --- |
-| GET | `/api/home` | | | `{ banners: [{ id, title, image, link, sort }], news: [{ id, title, summary, date }], hotBikes: [车型简要] }` |
+| GET | `/api/home` | | | `{ banners: [{ id, title, image, link, sort }], news: [{ id, title, summary, date }], hotBikes: [车型简要], recentActivities: [{ id, title, cover, location, startAt }] }` |
 | GET | `/api/bikes` | | `keyword, cc, minPrice, maxPrice, sort, category, tier, tags, page, pageSize` | 分页车型简要，见下 |
 | GET | `/api/bikes/filters` | | | 标签筛选的可选项 `{ categories: string[], tags: string[] }`，只统计上架车型 |
 | GET | `/api/bikes/:id` | 可选 | | 车型简要 + `power, torque, weight, seatHeight, tank, images[], desc, favorited` |
